@@ -13,7 +13,7 @@ shadow.innerHTML = `<style>
   .card{display:none;position:fixed;min-width:240px;max-width:300px;max-height:calc(100vh - 16px);overflow-y:auto;overscroll-behavior:contain;padding:12px;border-radius:12px;
     background:#0f1419;color:#e7e9ea;font:13px/1.4 system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.4);pointer-events:auto}
   .card.open{display:block} .name{font-weight:700;font-size:14px} .row{display:flex;justify-content:space-between;margin-top:4px}
-  .muted{color:#8b98a5} .head{display:flex;align-items:center;gap:8px} .logo{width:24px;height:24px;border-radius:50%;flex:none;object-fit:cover} .logo.fallback{display:inline-flex;align-items:center;justify-content:center;background:#1d9bf0;color:#fff;font-weight:700;font-size:12px} .name{font-weight:700;font-size:15px} .price{font-weight:600} .ca{margin-top:2px;font:12px ui-monospace,monospace;color:#8b98a5;cursor:pointer} .copy{color:#1d9bf0} .grid{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin-top:8px} .grid span:nth-child(even){text-align:right} .foot{display:flex;justify-content:space-between;align-items:center;margin-top:8px} .foot a{color:#1d9bf0;text-decoration:none;font-size:12px} .sect{font-weight:700;margin-bottom:2px} .call{font-size:12px;margin-top:2px} .call.mine{background:rgba(29,155,240,.15);border-radius:6px;padding:1px 4px} .rank{font-weight:700;color:#ffd166} .alert{color:#f4212e;font-weight:600;font-size:12px} .call a,.note a{color:#1d9bf0;text-decoration:none} .note{font-size:10px;color:#8b98a5;margin-top:3px} .foot .attr{margin-top:0} .since{margin-top:8px;padding-top:6px;border-top:1px solid #2f3336} .up{color:#00ba7c} .down{color:#f4212e} .warn{margin-top:6px;color:#ffd166;font-size:12px} .attr{margin-top:8px;font-size:11px;color:#8b98a5} .ok{color:#00ba7c;font-weight:700} .earlier{margin-top:4px;font-size:12px} .earlier summary{color:#1d9bf0;cursor:pointer;list-style:none} .earlier form{display:flex;gap:4px;margin-top:4px} .earlier input{flex:1;min-width:0;background:#000;color:#e7e9ea;border:1px solid #2f3336;border-radius:6px;padding:3px 6px;font:12px system-ui,sans-serif} .earlier button{background:#1d9bf0;color:#fff;border:0;border-radius:6px;padding:3px 8px;font:600 12px system-ui,sans-serif;cursor:pointer} .earlier .msg{margin-top:3px}
+  .muted{color:#8b98a5} .head{display:flex;align-items:center;gap:8px} .logo{width:24px;height:24px;border-radius:50%;flex:none;object-fit:cover} .logo.fallback{display:inline-flex;align-items:center;justify-content:center;background:#1d9bf0;color:#fff;font-weight:700;font-size:12px} .name{font-weight:700;font-size:15px} .price{font-weight:600} .ca{margin-top:2px;font:12px ui-monospace,monospace;color:#8b98a5;cursor:pointer} .copy{color:#1d9bf0} .grid{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin-top:8px} .grid span:nth-child(even){text-align:right} .foot{display:flex;justify-content:space-between;align-items:center;margin-top:8px} .foot a{color:#1d9bf0;text-decoration:none;font-size:12px} .sect{font-weight:700;margin-bottom:2px} .call{font-size:12px;margin-top:2px} .call.mine{background:rgba(29,155,240,.15);border-radius:6px;padding:1px 4px} .rank{font-weight:700;color:#ffd166} .alert{color:#f4212e;font-weight:600;font-size:12px} .call a,.note a{color:#1d9bf0;text-decoration:none} .note{font-size:10px;color:#8b98a5;margin-top:3px} .foot .attr{margin-top:0} .since{margin-top:8px;padding-top:6px;border-top:1px solid #2f3336} .up{color:#00ba7c} .down{color:#f4212e} .warn{margin-top:6px;color:#ffd166;font-size:12px} .attr{margin-top:8px;font-size:11px;color:#8b98a5} .ok{color:#00ba7c;font-weight:700} .card.pinned{outline:1px solid #1d9bf0} .earlier{margin-top:4px;font-size:12px} .earlier summary{color:#1d9bf0;cursor:pointer;list-style:none} .earlier form{display:flex;gap:4px;margin-top:4px} .earlier input{flex:1;min-width:0;background:#000;color:#e7e9ea;border:1px solid #2f3336;border-radius:6px;padding:3px 6px;font:12px system-ui,sans-serif} .earlier button{background:#1d9bf0;color:#fff;border:0;border-radius:6px;padding:3px 8px;font:600 12px system-ui,sans-serif;cursor:pointer} .earlier .msg{margin-top:3px}
 </style><div class="card"></div>`;
 document.documentElement.appendChild(host);
 const card = shadow.querySelector(".card") as HTMLDivElement;
@@ -150,6 +150,8 @@ function pct(n: number) {
 // Keeps the card fully on screen: beside the pill when it fits, otherwise to its left, and
 // shifted up as far as needed for pills near the bottom. Taller than the screen = scrolls.
 function placeCard(anchor: Element) {
+  // X re-renders tweets and can drop our pill: keep the card where it is instead of jumping.
+  if (!anchor.isConnected && card.style.top) return;
   const r = anchor.getBoundingClientRect();
   const w = card.offsetWidth || 300;
   const h = card.offsetHeight || 200;
@@ -162,9 +164,11 @@ function placeCard(anchor: Element) {
 
 let lastAnchor: Element | null = null;
 
-async function showCard(q: string, anchor: Element) {
+async function showCard(q: string, anchor: Element, refresh = false) {
   lastAnchor = anchor;
-  card.innerHTML = `<div class="muted">Loading ${escapeHtml(q)}…</div><div class="attr">${ATTRIBUTION}</div>`;
+  // A refresh (after adding a tweet) keeps the current content, so the card does not shrink
+  // under the mouse and close itself.
+  if (!refresh) card.innerHTML = `<div class="muted">Loading ${escapeHtml(q)}…</div><div class="attr">${ATTRIBUTION}</div>`;
   card.classList.add("open");
   placeCard(anchor);
   const req = ++cardRequest;
@@ -213,7 +217,7 @@ async function showCard(q: string, anchor: Element) {
     span.textContent = img.dataset.initial ?? "?";
     img.replaceWith(span);
   });
-  wireEarlierForm(p.tokenAddress, () => { resolved.clear(); showCard(q, anchor); });
+  wireEarlierForm(p.tokenAddress, () => { resolved.clear(); pinCard(); showCard(q, anchor, true); });
   placeCard(anchor);
   const caEl = card.querySelector<HTMLElement>(".ca");
   caEl?.addEventListener("click", async () => {
@@ -371,10 +375,41 @@ function frontRunRows(fr: FrontRunCheck | null, error: string | null): string {
   return box(`${headline}${proof}<div class="note">Indication only, not proof. Public wallet link:${source || " n/a"}</div>`);
 }
 
-function hideCard() {
-  hideTimer = window.setTimeout(() => card.classList.remove("open"), 150);
+// Hover intent: the card closes 300ms after the mouse leaves both pill and card, never while
+// the mouse is over the card, while its input has focus, or while it is pinned (pill clicked).
+// A pinned card closes on Esc or a click outside it.
+const CLOSE_DELAY_MS = 300;
+let pinned = false;
+
+function closeCard() {
+  clearTimeout(hideTimer);
+  pinned = false;
+  card.classList.remove("open", "pinned");
 }
+
+function cardBusy(): boolean {
+  return pinned || card.matches(":hover") || (shadow.activeElement !== null && card.contains(shadow.activeElement));
+}
+
+function hideCard() {
+  clearTimeout(hideTimer);
+  hideTimer = window.setTimeout(() => { if (!cardBusy()) closeCard(); }, CLOSE_DELAY_MS);
+}
+
+function pinCard() {
+  pinned = true;
+  card.classList.add("pinned");
+}
+
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && card.classList.contains("open")) closeCard(); }, true);
+document.addEventListener("pointerdown", (e) => {
+  if (!card.classList.contains("open")) return;
+  const path = e.composedPath();
+  if (path.includes(host) || path.some((n) => isPill(n as Element))) return;
+  closeCard();
+}, true);
 card.addEventListener("mouseenter", () => clearTimeout(hideTimer));
+card.addEventListener("focusout", () => hideCard());
 // Typing in the card (the "add earlier tweet" box) must not reach X's keyboard shortcuts
 // (l = like, t = repost, j/k = move): stop key events inside the shadow root.
 for (const type of ["keydown", "keypress", "keyup"]) card.addEventListener(type, (e) => e.stopPropagation());
@@ -390,7 +425,17 @@ function pill(q: string): HTMLElement {
   el.style.cssText =
     "display:inline-block;margin:0 2px 0 3px;padding:0 5px;border-radius:999px;font:700 10px/16px system-ui,sans-serif;" +
     "background:#1d9bf0;color:#fff;cursor:pointer;vertical-align:middle;user-select:none";
-  const open = (e: Event) => { e.preventDefault(); e.stopPropagation(); clearTimeout(hideTimer); showCard(q, el); };
+  const open = (e: Event) => {
+    e.preventDefault();
+    e.stopPropagation();
+    clearTimeout(hideTimer);
+    const same = lastAnchor === el && card.classList.contains("open");
+    if (e.type === "click") pinCard();
+    if (same) return; // already showing this pill: do not reload it
+    if (e.type === "mouseenter" && pinned) return; // a pinned card stays until Esc or outside click
+    if (e.type === "mouseenter") { pinned = false; card.classList.remove("pinned"); }
+    showCard(q, el);
+  };
   el.addEventListener("mouseenter", open);
   el.addEventListener("click", open);
   el.addEventListener("mouseleave", hideCard);
