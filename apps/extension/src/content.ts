@@ -25,6 +25,10 @@ const TIMEOUT_MS = 10_000;
 // but the tab was not) or a slow backend all end as { ok: false } with a readable reason.
 // Only successful answers are cached, so a retry after fixing the cause works.
 function resolve(q: string): Promise<ResolveResult> {
+  // After the extension is reloaded, content scripts left in open tabs lose chrome.runtime.
+  if (!globalThis.chrome?.runtime?.id) {
+    return Promise.resolve({ ok: false, error: "Calltrace was updated. Refresh this tab (Cmd+R)." });
+  }
   const hit = resolved.get(q);
   if (hit) return hit;
   const attempt = new Promise<ResolveResult>((done) => {

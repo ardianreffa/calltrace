@@ -3,7 +3,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 
 describe("content script", () => {
   beforeAll(async () => {
-    (globalThis as any).chrome = { runtime: { sendMessage: vi.fn(async () => ({ ok: false, error: "test" })) } };
+    (globalThis as any).chrome = { runtime: { id: "test-extension", sendMessage: vi.fn(async () => ({ ok: false, error: "test" })) } };
     document.body.innerHTML = `
       <article><div data-testid="tweetText">aping <a href="/search?q=%24WIF&src=cashtag_click">$WIF</a> now</div></article>`;
     await import("../src/content");
@@ -57,6 +57,21 @@ describe("content script", () => {
     await new Promise((r) => setTimeout(r, 50));
     const host = [...document.documentElement.children].find((e) => (e as HTMLElement).shadowRoot) as HTMLElement;
     expect(host.shadowRoot!.querySelector(".card")!.textContent).toContain("Could not load $FAIL");
+  });
+
+  it("tells the user to refresh when the extension was reloaded under an open tab", async () => {
+    const rt = (globalThis as any).chrome.runtime;
+    const id = rt.id;
+    rt.id = undefined;
+    const art = document.createElement("article");
+    art.innerHTML = '<div lang="en"><a href="/x">$ORPHAN</a></div>';
+    document.body.append(art);
+    await new Promise((r) => setTimeout(r, 50));
+    art.querySelector<HTMLElement>('[data-calltrace="pill"]')!.dispatchEvent(new Event("mouseenter"));
+    await new Promise((r) => setTimeout(r, 50));
+    rt.id = id;
+    const host = [...document.documentElement.children].find((e) => (e as HTMLElement).shadowRoot) as HTMLElement;
+    expect(host.shadowRoot!.querySelector(".card")!.textContent).toContain("Refresh this tab");
   });
 
   it("asks the background for the cashtag when the pill is hovered", () => {
