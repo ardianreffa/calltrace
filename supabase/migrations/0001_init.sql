@@ -5,15 +5,15 @@
 create table if not exists calls (
   id              bigint generated always as identity primary key,
   tweet_id        text        not null unique,
-  handle          text        not null,
-  tweet_text_hash text        not null,          -- sha256(handle + text + created_at)
+  handle          text        not null,          -- X handle without @
+  tweet_text_hash text,                          -- sha256(handle + text + created_at), when known
   token_address   text        not null,
   pool_address    text,
   tweeted_at      timestamptz not null,
   price_at_tweet  numeric,
   memo_signature  text,                          -- Solana tx signature when recorded on-chain
   memo_verified   boolean     not null default false,
-  source          text        not null default 'seed' check (source in ('seed', 'user')),
+  source          text        not null default 'seed' check (source in ('seed', 'user', 'sighting')),
   created_at      timestamptz not null default now()
 );
 create index if not exists calls_token_time_idx on calls (token_address, tweeted_at);
