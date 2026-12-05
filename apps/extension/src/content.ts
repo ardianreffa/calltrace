@@ -31,8 +31,8 @@ function escapeHtml(s: string) {
 
 async function showCard(q: string, anchor: Element) {
   const r = anchor.getBoundingClientRect();
-  card.style.left = `${Math.min(r.left, innerWidth - 320)}px`;
-  card.style.top = `${r.bottom + 6}px`;
+  card.style.left = `${Math.max(8, Math.min(r.right + 8, innerWidth - 320))}px`;
+  card.style.top = `${Math.max(8, Math.min(r.top - 8, innerHeight - 220))}px`;
   card.innerHTML = `<div class="muted">Loading ${escapeHtml(q)}…</div><div class="attr">${ATTRIBUTION}</div>`;
   card.classList.add("open");
   const res = await resolve(q);
@@ -51,29 +51,49 @@ async function showCard(q: string, anchor: Element) {
     <div class="attr">${ATTRIBUTION}</div>`;
 }
 
-function hideCard() { card.classList.remove("open"); }
+let hideTimer: number | undefined;
+function hideCard() {
+  hideTimer = window.setTimeout(() => card.classList.remove("open"), 150);
+}
+card.addEventListener("mouseenter", () => clearTimeout(hideTimer));
+card.addEventListener("mouseleave", hideCard);
 
-function bind(el: HTMLElement, q: string) {
-  el.addEventListener("mouseenter", () => showCard(q, el));
+// X shows its own price card when hovering a cashtag, so Calltrace never binds to the cashtag
+// itself. It adds a small "CT" pill right after it; the pill opens our card.
+function pill(q: string): HTMLElement {
+  const el = document.createElement("span");
+  el.textContent = "CT";
+  el.title = "Calltrace: who called it first";
+  el.dataset.calltrace = "pill";
+  el.style.cssText =
+    "display:inline-block;margin:0 2px 0 3px;padding:0 5px;border-radius:999px;font:700 10px/16px system-ui,sans-serif;" +
+    "background:#1d9bf0;color:#fff;cursor:pointer;vertical-align:middle;user-select:none";
+  const open = (e: Event) => { e.preventDefault(); e.stopPropagation(); clearTimeout(hideTimer); showCard(q, el); };
+  el.addEventListener("mouseenter", open);
+  el.addEventListener("click", open);
   el.addEventListener("mouseleave", hideCard);
-  el.style.textDecoration = "underline dotted";
+  return el;
 }
 
-function scan(root: ParentNode) {
-  root.querySelectorAll<HTMLElement>('[data-testid="tweetText"]').forEach((textEl) => {
-    if (seen.has(textEl)) return;
-    seen.add(textEl);
-    // X renders cashtags as links to a $search; bind hover on those.
-    textEl.querySelectorAll<HTMLAnchorElement>('a[href*="%24"], a[href*="$"]').forEach((a) => {
-      const tag = extractCashtags(a.textContent ?? "")[0];
-      if (tag) bind(a, `$${tag}`);
-    });
-    // Contract addresses are plain text: bind hover on the whole tweet text for the first CA.
-    const ca = extractAddresses(textEl.textContent ?? "")[0];
-    if (ca) bind(textEl, ca);
+function scanTweetText(textEl: HTMLElement) {
+  if (seen.has(textEl)) return;
+  seen.add(textEl);
+  // Cashtags are links like /search?q=%24WIF&src=cashtag_click.
+  textEl.querySelectorAll<HTMLAnchorElement>('a[href*="cashtag"], a[href*="q=%24"]').forEach((a) => {
+    const tag = extractCashtags(a.textContent ?? "")[0];
+    if (tag) a.after(pill(`$${tag}`));
   });
+  // Contract addresses are plain text: add one pill at the end of the tweet text.
+  const ca = extractAddresses(textEl.textContent ?? "")[0];
+  if (ca) textEl.append(pill(ca));
 }
 
+function scan(root: Element | Document) {
+  if (root instanceof HTMLElement && root.matches('[data-testid="tweetText"]')) scanTweetText(root);
+  root.querySelectorAll<HTMLElement>('[data-testid="tweetText"]').forEach(scanTweetText);
+}
+
+console.debug("[Calltrace] content script loaded");
 scan(document);
 new MutationObserver((muts) => {
   for (const m of muts) m.addedNodes.forEach((n) => n instanceof Element && scan(n));

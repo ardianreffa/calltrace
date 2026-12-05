@@ -1,0 +1,31 @@
+// @vitest-environment happy-dom
+import { beforeAll, describe, expect, it, vi } from "vitest";
+
+describe("content script", () => {
+  beforeAll(async () => {
+    (globalThis as any).chrome = { runtime: { sendMessage: vi.fn(async () => ({ ok: false, error: "test" })) } };
+    document.body.innerHTML = `
+      <article><div data-testid="tweetText">aping <a href="/search?q=%24WIF&src=cashtag_click">$WIF</a> now</div></article>`;
+    await import("../src/content");
+  });
+
+  it("adds a CT pill after a cashtag link on load", () => {
+    const a = document.querySelector("a")!;
+    expect((a.nextElementSibling as HTMLElement)?.dataset.calltrace).toBe("pill");
+  });
+
+  it("adds pills to tweets that render later, including a contract address", async () => {
+    const t = document.createElement("div");
+    t.setAttribute("data-testid", "tweetText");
+    t.textContent = "CA 4nudep46jxo3zfFX17dtVGDSrw2PGGHuVioxXLbypump";
+    document.body.append(t);
+    await new Promise((r) => setTimeout(r, 0));
+    expect(t.querySelector('[data-calltrace="pill"]')).not.toBeNull();
+  });
+
+  it("asks the background for the cashtag when the pill is hovered", () => {
+    const p = document.querySelector('[data-calltrace="pill"]') as HTMLElement;
+    p.dispatchEvent(new Event("mouseenter"));
+    expect((globalThis as any).chrome.runtime.sendMessage).toHaveBeenCalledWith({ type: "resolve", q: "$WIF" });
+  });
+});
