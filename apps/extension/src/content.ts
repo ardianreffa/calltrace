@@ -13,7 +13,7 @@ shadow.innerHTML = `<style>
   .card{display:none;position:fixed;min-width:240px;max-width:300px;max-height:calc(100vh - 16px);overflow-y:auto;overscroll-behavior:contain;padding:12px;border-radius:12px;
     background:#0f1419;color:#e7e9ea;font:13px/1.4 system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.4);pointer-events:auto}
   .card.open{display:block} .name{font-weight:700;font-size:14px} .row{display:flex;justify-content:space-between;margin-top:4px}
-  .muted{color:#8b98a5} .head{display:flex;align-items:center;gap:8px} .logo{width:24px;height:24px;border-radius:50%;flex:none;object-fit:cover} .logo.fallback{display:inline-flex;align-items:center;justify-content:center;background:#1d9bf0;color:#fff;font-weight:700;font-size:12px} .name{font-weight:700;font-size:15px} .price{font-weight:600} .ca{margin-top:2px;font:12px ui-monospace,monospace;color:#8b98a5;cursor:pointer} .copy{color:#1d9bf0} .grid{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin-top:8px} .grid span:nth-child(even){text-align:right} .foot{display:flex;justify-content:space-between;align-items:center;margin-top:8px} .foot a{color:#1d9bf0;text-decoration:none;font-size:12px} .sect{font-weight:700;margin-bottom:2px} .call{font-size:12px;margin-top:2px} .call.mine{background:rgba(29,155,240,.15);border-radius:6px;padding:1px 4px} .rank{font-weight:700;color:#ffd166} .alert{color:#f4212e;font-weight:600;font-size:12px} .call a,.note a{color:#1d9bf0;text-decoration:none} .note{font-size:10px;color:#8b98a5;margin-top:3px} .foot .attr{margin-top:0} .since{margin-top:8px;padding-top:6px;border-top:1px solid #2f3336} .up{color:#00ba7c} .down{color:#f4212e} .warn{margin-top:6px;color:#ffd166;font-size:12px} .attr{margin-top:8px;font-size:11px;color:#8b98a5} .ok{color:#00ba7c;font-weight:700} .card.pinned{outline:1px solid #1d9bf0} .earlier{margin-top:4px;font-size:12px} .earlier summary{color:#1d9bf0;cursor:pointer;list-style:none} .earlier form{display:flex;gap:4px;margin-top:4px} .earlier input{flex:1;min-width:0;background:#000;color:#e7e9ea;border:1px solid #2f3336;border-radius:6px;padding:3px 6px;font:12px system-ui,sans-serif} .earlier button{background:#1d9bf0;color:#fff;border:0;border-radius:6px;padding:3px 8px;font:600 12px system-ui,sans-serif;cursor:pointer} .earlier .msg{margin-top:3px}
+  .muted{color:#8b98a5} .head{display:flex;align-items:center;gap:8px} .logo{width:24px;height:24px;border-radius:50%;flex:none;object-fit:cover} .logo.fallback{display:inline-flex;align-items:center;justify-content:center;background:#1d9bf0;color:#fff;font-weight:700;font-size:12px} .name{font-weight:700;font-size:15px} .price{font-weight:600} .ca{margin-top:2px;font:12px ui-monospace,monospace;color:#8b98a5;cursor:pointer} .copy{color:#1d9bf0} .grid{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin-top:8px} .grid span:nth-child(even){text-align:right} .foot{display:flex;justify-content:space-between;align-items:center;margin-top:8px} .foot a{color:#1d9bf0;text-decoration:none;font-size:12px} .sect{font-weight:700;margin-bottom:2px} .call{font-size:12px;margin-top:2px} .call.mine{background:rgba(29,155,240,.15);border-radius:6px;padding:1px 4px} .rank{font-weight:700;color:#ffd166} .alert{color:#f4212e;font-weight:600;font-size:12px} .call a,.note a{color:#1d9bf0;text-decoration:none} .note{font-size:10px;color:#8b98a5;margin-top:3px} .foot .attr{margin-top:0} .since{margin-top:8px;padding-top:6px;border-top:1px solid #2f3336} .up{color:#00ba7c} .down{color:#f4212e} .warn{margin-top:6px;color:#ffd166;font-size:12px} .attr{margin-top:8px;font-size:11px;color:#8b98a5} .ok{color:#00ba7c;font-weight:700} .chain{display:inline-flex;align-items:center;gap:3px;padding:1px 6px 1px 4px;border-radius:999px;background:#1e2329;color:#c9d1d9;font-size:10px;font-weight:600;line-height:14px} .chain svg{width:10px;height:10px} .card.pinned{outline:1px solid #1d9bf0} .earlier{margin-top:4px;font-size:12px} .earlier summary{color:#1d9bf0;cursor:pointer;list-style:none} .earlier form{display:flex;gap:4px;margin-top:4px} .earlier input{flex:1;min-width:0;background:#000;color:#e7e9ea;border:1px solid #2f3336;border-radius:6px;padding:3px 6px;font:12px system-ui,sans-serif} .earlier button{background:#1d9bf0;color:#fff;border:0;border-radius:6px;padding:3px 8px;font:600 12px system-ui,sans-serif;cursor:pointer} .earlier .msg{margin-top:3px}
 </style><div class="card"></div>`;
 document.documentElement.appendChild(host);
 const card = shadow.querySelector(".card") as HTMLDivElement;
@@ -162,6 +162,13 @@ function placeCard(anchor: Element) {
   card.style.top = `${top}px`;
 }
 
+// Calltrace covers Solana only: a small badge in the card header says so. Inline SVG (Solana's
+// three-bar mark), so nothing is fetched.
+const SOLANA_BADGE = `<span class="chain" title="Solana">
+  <svg viewBox="0 0 24 20" aria-hidden="true"><defs><linearGradient id="ctsol" x1="0" y1="0" x2="1" y2="1">
+  <stop offset="0" stop-color="#00FFA3"/><stop offset="1" stop-color="#DC1FFF"/></linearGradient></defs>
+  <path fill="url(#ctsol)" d="M4 0h20l-4 4H0zM0 8h20l4 4H4zM4 16h20l-4 4H0z"/></svg>Solana</span>`;
+
 let lastAnchor: Element | null = null;
 
 async function showCard(q: string, anchor: Element, refresh = false, flash = "") {
@@ -190,7 +197,7 @@ async function showCard(q: string, anchor: Element, refresh = false, flash = "")
   card.innerHTML = `
     <div class="head">
       ${logo(res.imageUrl ?? null, symbol)}
-      <span class="name">${symbol}</span>
+      <span class="name">${symbol}</span>${SOLANA_BADGE}
       <span class="price">${usd(p.priceUsd)}</span>
       ${ch === null ? "" : `<span class="${ch >= 0 ? "up" : "down"}">${pct(ch)} 24h</span>`}
     </div>

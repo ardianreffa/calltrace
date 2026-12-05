@@ -198,6 +198,7 @@ describe("content script", () => {
     const host = [...document.documentElement.children].find((x) => (x as HTMLElement).shadowRoot) as HTMLElement;
     const c = host.shadowRoot!.querySelector(".card")!;
     for (const s of ["Front-run check", "Front-run indication: @big_kol", "Indication only, not proof"]) expect(c.textContent).toContain(s);
+    expect(c.querySelector('.head .chain[title="Solana"]')?.textContent).toContain("Solana");
     const links = [...c.querySelectorAll("a")].map((a) => a.getAttribute("href"));
     expect(links).toContain("https://solscan.io/tx/TxBuy1");
     expect(links).toContain("https://solscan.io/tx/TxSell1");
