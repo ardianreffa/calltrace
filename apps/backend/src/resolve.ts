@@ -20,6 +20,10 @@ export interface PoolSummary {
   priceUsd: number | null;
   liquidityUsd: number | null;
   poolCreatedAt: string | null;
+  change24hPct: number | null;
+  volume24hUsd: number | null;
+  marketCapUsd: number | null;
+  fdvUsd: number | null;
 }
 
 export type Confidence = "high" | "medium" | "low";
@@ -49,6 +53,10 @@ export function toPoolSummary(pool: any): PoolSummary {
     priceUsd: num(a.base_token_price_usd),
     liquidityUsd: num(a.reserve_in_usd),
     poolCreatedAt: a.pool_created_at ?? null,
+    change24hPct: num(a.price_change_percentage?.h24),
+    volume24hUsd: num(a.volume_usd?.h24),
+    marketCapUsd: num(a.market_cap_usd),
+    fdvUsd: num(a.fdv_usd),
   };
 }
 

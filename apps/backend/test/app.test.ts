@@ -20,6 +20,8 @@ describe("GET /resolve", () => {
     expect(body.pool.poolAddress).toBe("PoolDeep1111111111111111111111111111111");
     expect(body.source).toBe("coingecko_listing");
     expect(body.confidence).toBe("high");
+    expect(body.coingeckoUrl).toBe("https://www.coingecko.com/en/coins/dogwifcoin");
+    expect(body.pool).toMatchObject({ change24hPct: -19.47, volume24hUsd: 8400000, marketCapUsd: 109100000, fdvUsd: 109200000 });
     expect(body.ambiguous).toBe(false);
     expect(body.alternatives.map((p: any) => p.tokenAddress)).toContain("CaPnzdWpN7NJyEAZV2umZd1Pp5xfEbqMYxRwJaL7pump");
     expect(body.attribution).toBe("Data by CoinGecko API");

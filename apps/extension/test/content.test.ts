@@ -74,6 +74,33 @@ describe("content script", () => {
     expect(host.shadowRoot!.querySelector(".card")!.textContent).toContain("Refresh this tab");
   });
 
+  it("renders the full card with tweet time, change since tweet and CoinGecko link", async () => {
+    const send = (globalThis as any).chrome.runtime.sendMessage;
+    send.mockImplementationOnce(async () => ({
+      ok: true,
+      pool: { poolAddress: "P", name: "$WIF / SOL", dex: "raydium", tokenAddress: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+        priceUsd: 2.5, liquidityUsd: 3_080_000, poolCreatedAt: "2023-11-20T00:00:00Z",
+        change24hPct: -19.47, volume24hUsd: 8_400_000, marketCapUsd: 109_100_000, fdvUsd: 109_200_000 },
+      confidence: "high", ambiguous: false, alternatives: [], coingeckoUrl: "https://www.coingecko.com/en/coins/dogwifcoin",
+      sinceTweet: { tweetedAt: "2026-12-05T10:02:00Z", priceAtTweet: 1, candleAt: "2026-12-05T10:00:00Z", changePct: 150, peakSinceTweet: 3 },
+      attribution: "Data by CoinGecko API",
+    }));
+    const art = document.createElement("article");
+    art.innerHTML = '<time datetime="2026-12-05T10:02:00.000Z"></time><div lang="en"><a href="/x">$FULL</a></div>';
+    document.body.append(art);
+    await new Promise((r) => setTimeout(r, 50));
+    const p = art.querySelector<HTMLElement>('[data-calltrace="pill"]')!;
+    expect(p.textContent).toBe("Trace");
+    p.dispatchEvent(new Event("mouseenter"));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(send).toHaveBeenLastCalledWith({ type: "resolve", q: "$FULL", t: Date.parse("2026-12-05T10:02:00Z") / 1000 });
+    const host = [...document.documentElement.children].find((e) => (e as HTMLElement).shadowRoot) as HTMLElement;
+    const text = host.shadowRoot!.querySelector(".card")!.textContent!;
+    for (const s of ["$WIF", "-19.5% 24h", "EKpQ…zcjm", "Market cap", "$109.10M", "Volume 24h", "Since this tweet", "+150%", "View on CoinGecko", "Data by CoinGecko API"]) {
+      expect(text).toContain(s);
+    }
+  });
+
   it("asks the background for the cashtag when the pill is hovered", () => {
     const p = document.querySelector('[data-calltrace="pill"]') as HTMLElement;
     p.dispatchEvent(new Event("mouseenter"));

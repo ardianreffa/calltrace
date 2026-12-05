@@ -6,6 +6,10 @@ export interface PoolSummary {
   priceUsd: number | null;
   liquidityUsd: number | null;
   poolCreatedAt: string | null;
+  change24hPct?: number | null;
+  volume24hUsd?: number | null;
+  marketCapUsd?: number | null;
+  fdvUsd?: number | null;
 }
 
 export interface Resolved {
@@ -14,7 +18,18 @@ export interface Resolved {
   confidence: "high" | "medium" | "low";
   ambiguous: boolean;
   alternatives: PoolSummary[];
+  sinceTweet?: SinceTweet | null;
+  coinId?: string;
+  coingeckoUrl?: string;
   attribution: string;
 }
 export type ResolveResult = Resolved | { ok: false; error: string };
-export interface ResolveRequest { type: "resolve"; q: string }
+export interface ResolveRequest { type: "resolve"; q: string; t?: number }
+
+export interface SinceTweet {
+  tweetedAt: string;
+  priceAtTweet: number;
+  candleAt: string;
+  changePct: number | null;
+  peakSinceTweet: number | null;
+}

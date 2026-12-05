@@ -1,9 +1,63 @@
-{"_note": "Shaped like /onchain/networks/solana/tokens/EKpQ.../pools. Illustrative.",
+{
+ "_note": "Shaped like /onchain/networks/solana/tokens/EKpQ.../pools. Illustrative.",
  "data": [
-   {"id": "solana_PoolSmall111111111111111111111111111111", "type": "pool",
-    "attributes": {"address": "PoolSmall111111111111111111111111111111", "name": "$WIF / USDC", "base_token_price_usd": "1.80", "reserve_in_usd": "120000", "pool_created_at": "2024-01-02T00:00:00Z"},
-    "relationships": {"base_token": {"data": {"id": "solana_EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", "type": "token"}}, "dex": {"data": {"id": "raydium", "type": "dex"}}}},
-   {"id": "solana_PoolDeep1111111111111111111111111111111", "type": "pool",
-    "attributes": {"address": "PoolDeep1111111111111111111111111111111", "name": "$WIF / SOL", "base_token_price_usd": "1.81", "reserve_in_usd": "9500000", "pool_created_at": "2023-11-20T00:00:00Z"},
-    "relationships": {"base_token": {"data": {"id": "solana_EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", "type": "token"}}, "dex": {"data": {"id": "orca", "type": "dex"}}}}
- ]}
+  {
+   "id": "solana_PoolSmall111111111111111111111111111111",
+   "type": "pool",
+   "attributes": {
+    "address": "PoolSmall111111111111111111111111111111",
+    "name": "$WIF / USDC",
+    "base_token_price_usd": "1.80",
+    "reserve_in_usd": "120000",
+    "pool_created_at": "2024-01-02T00:00:00Z"
+   },
+   "relationships": {
+    "base_token": {
+     "data": {
+      "id": "solana_EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+      "type": "token"
+     }
+    },
+    "dex": {
+     "data": {
+      "id": "raydium",
+      "type": "dex"
+     }
+    }
+   }
+  },
+  {
+   "id": "solana_PoolDeep1111111111111111111111111111111",
+   "type": "pool",
+   "attributes": {
+    "address": "PoolDeep1111111111111111111111111111111",
+    "name": "$WIF / SOL",
+    "base_token_price_usd": "1.81",
+    "reserve_in_usd": "9500000",
+    "pool_created_at": "2023-11-20T00:00:00Z",
+    "price_change_percentage": {
+     "h24": "-19.47"
+    },
+    "volume_usd": {
+     "h24": "8400000"
+    },
+    "market_cap_usd": "109100000",
+    "fdv_usd": "109200000"
+   },
+   "relationships": {
+    "base_token": {
+     "data": {
+      "id": "solana_EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
+      "type": "token"
+     }
+    },
+    "dex": {
+     "data": {
+      "id": "orca",
+      "type": "dex"
+     }
+    }
+   }
+  }
+ ]
+}

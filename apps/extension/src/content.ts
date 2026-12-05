@@ -1,7 +1,7 @@
 // Content script on x.com: marks cashtags / contract addresses and shows a hover card.
 import { extractAddresses, extractCashtags } from "./extract";
 import { age, usd } from "./format";
-import type { ResolveResult } from "./types";
+import type { ResolveResult, SinceTweet } from "./types";
 
 const ATTRIBUTION = "Data by CoinGecko API";
 
@@ -13,7 +13,7 @@ shadow.innerHTML = `<style>
   .card{display:none;position:fixed;min-width:240px;max-width:300px;padding:12px;border-radius:12px;
     background:#0f1419;color:#e7e9ea;font:13px/1.4 system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.4);pointer-events:auto}
   .card.open{display:block} .name{font-weight:700;font-size:14px} .row{display:flex;justify-content:space-between;margin-top:4px}
-  .muted{color:#8b98a5} .warn{margin-top:6px;color:#ffd166;font-size:12px} .attr{margin-top:8px;font-size:11px;color:#8b98a5}
+  .muted{color:#8b98a5} .head{display:flex;align-items:baseline;gap:8px} .name{font-weight:700;font-size:15px} .price{font-weight:600} .ca{margin-top:2px;font:12px ui-monospace,monospace;color:#8b98a5;cursor:pointer} .copy{color:#1d9bf0} .grid{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin-top:8px} .grid span:nth-child(even){text-align:right} .foot{display:flex;justify-content:space-between;align-items:center;margin-top:8px} .foot a{color:#1d9bf0;text-decoration:none;font-size:12px} .foot .attr{margin-top:0} .since{margin-top:8px;padding-top:6px;border-top:1px solid #2f3336} .up{color:#00ba7c} .down{color:#f4212e} .warn{margin-top:6px;color:#ffd166;font-size:12px} .attr{margin-top:8px;font-size:11px;color:#8b98a5}
 </style><div class="card"></div>`;
 document.documentElement.appendChild(host);
 const card = shadow.querySelector(".card") as HTMLDivElement;
@@ -24,18 +24,19 @@ const TIMEOUT_MS = 10_000;
 // Never hangs: a missing service worker, an invalidated extension context (extension reloaded
 // but the tab was not) or a slow backend all end as { ok: false } with a readable reason.
 // Only successful answers are cached, so a retry after fixing the cause works.
-function resolve(q: string): Promise<ResolveResult> {
+function resolve(q: string, t?: number): Promise<ResolveResult> {
   // After the extension is reloaded, content scripts left in open tabs lose chrome.runtime.
   if (!globalThis.chrome?.runtime?.id) {
     return Promise.resolve({ ok: false, error: "Calltrace was updated. Refresh this tab (Cmd+R)." });
   }
-  const hit = resolved.get(q);
+  const key = `${q}|${t ?? ""}`;
+  const hit = resolved.get(key);
   if (hit) return hit;
   const attempt = new Promise<ResolveResult>((done) => {
     const timer = setTimeout(() => done({ ok: false, error: "timeout: backend did not answer in 10s" }), TIMEOUT_MS);
     try {
       chrome.runtime
-        .sendMessage({ type: "resolve", q })
+        .sendMessage({ type: "resolve", q, t })
         .then((r: ResolveResult | undefined) => done(r ?? { ok: false, error: "no answer from the extension background" }))
         .catch((e: unknown) => done({ ok: false, error: String(e) }))
         .finally(() => clearTimeout(timer));
@@ -44,13 +45,25 @@ function resolve(q: string): Promise<ResolveResult> {
       done({ ok: false, error: `${String(e)} (reload this tab)` });
     }
   });
-  resolved.set(q, attempt);
-  attempt.then((r) => { if (!r.ok) resolved.delete(q); });
+  resolved.set(key, attempt);
+  attempt.then((r) => { if (!r.ok) resolved.delete(key); });
   return attempt;
 }
 
 function escapeHtml(s: string) {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+}
+
+// Tweet time from the <time datetime> in the tweet that holds the pill, as unix seconds.
+function tweetTime(el: Element): number | undefined {
+  const iso = el.closest("article")?.querySelector("time")?.getAttribute("datetime");
+  const ms = iso ? Date.parse(iso) : NaN;
+  return Number.isFinite(ms) ? Math.floor(ms / 1000) : undefined;
+}
+
+function pct(n: number) {
+  const sign = n > 0 ? "+" : "";
+  return `${sign}${Math.abs(n) >= 100 ? n.toFixed(0) : n.toFixed(1)}%`;
 }
 
 async function showCard(q: string, anchor: Element) {
@@ -59,7 +72,7 @@ async function showCard(q: string, anchor: Element) {
   card.style.top = `${Math.max(8, Math.min(r.top - 8, innerHeight - 220))}px`;
   card.innerHTML = `<div class="muted">Loading ${escapeHtml(q)}…</div><div class="attr">${ATTRIBUTION}</div>`;
   card.classList.add("open");
-  const res = await resolve(q);
+  const res = await resolve(q, tweetTime(anchor));
   if (!card.classList.contains("open")) return;
   if (!res.ok) {
     const msg = res.error === "not found" ? `No Solana pool found for ${escapeHtml(q)}` : `Could not load ${escapeHtml(q)}: ${escapeHtml(res.error)}`;
@@ -67,16 +80,57 @@ async function showCard(q: string, anchor: Element) {
     return;
   }
   const p = res.pool;
+  const ch = p.change24hPct ?? null;
+  const symbol = escapeHtml(p.name.split(" / ")[0] ?? p.name);
+  const cap = p.marketCapUsd ? ["Market cap", p.marketCapUsd] : ["FDV", p.fdvUsd ?? null];
   card.innerHTML = `
-    <div class="name">${escapeHtml(p.name)}</div>
-    <div class="row"><span class="muted">Price</span><span>${usd(p.priceUsd)}</span></div>
-    <div class="row"><span class="muted">Liquidity</span><span>${usd(p.liquidityUsd)}</span></div>
-    <div class="row"><span class="muted">Pool age</span><span>${age(p.poolCreatedAt)}</span></div>
+    <div class="head">
+      <span class="name">${symbol}</span>
+      <span class="price">${usd(p.priceUsd)}</span>
+      ${ch === null ? "" : `<span class="${ch >= 0 ? "up" : "down"}">${pct(ch)} 24h</span>`}
+    </div>
+    <div class="ca" title="Click to copy the contract address">${escapeHtml(shortAddr(p.tokenAddress))} <span class="copy">copy</span></div>
+    <div class="grid">
+      <span class="muted">${cap[0]}</span><span>${usd(cap[1] as number | null)}</span>
+      <span class="muted">Liquidity</span><span>${usd(p.liquidityUsd)}</span>
+      <span class="muted">Volume 24h</span><span>${usd(p.volume24hUsd ?? null)}</span>
+      <span class="muted">Pool age</span><span>${age(p.poolCreatedAt)}</span>
+    </div>
+    ${sinceRows(res.sinceTweet ?? null)}
     ${res.ambiguous ? `<div class="warn">Unverified match. Other tokens use this ticker: ${res.alternatives.map((a) => escapeHtml(a.name)).join(", ") || "none listed"}</div>` : ""}
-    <div class="attr">${ATTRIBUTION}</div>`;
+    <div class="foot">
+      ${res.coingeckoUrl ? `<a href="${escapeHtml(res.coingeckoUrl)}" target="_blank" rel="noopener">View on CoinGecko</a>` : "<span></span>"}
+      <span class="attr">${ATTRIBUTION}</span>
+    </div>`;
+  const caEl = card.querySelector<HTMLElement>(".ca");
+  caEl?.addEventListener("click", async () => {
+    try {
+      await navigator.clipboard.writeText(p.tokenAddress);
+      caEl.querySelector(".copy")!.textContent = "copied";
+    } catch {
+      caEl.querySelector(".copy")!.textContent = "copy failed";
+    }
+  });
+}
+
+function shortAddr(a: string) {
+  return a.length > 12 ? `${a.slice(0, 4)}…${a.slice(-4)}` : a;
 }
 
 let hideTimer: number | undefined;
+function sinceRows(st: SinceTweet | null): string {
+  if (!st) return "";
+  const change = st.changePct === null ? "n/a" : pct(st.changePct);
+  const color = st.changePct === null ? "" : st.changePct >= 0 ? "up" : "down";
+  const fromPeak = st.peakSinceTweet && st.peakSinceTweet > 0 && st.changePct !== null
+    ? `<div class="row"><span class="muted">Peak since tweet</span><span>${usd(st.peakSinceTweet)}</span></div>` : "";
+  return `<div class="since">
+    <div class="row"><span class="muted">Price at this tweet</span><span>${usd(st.priceAtTweet)}</span></div>
+    <div class="row"><span class="muted">Since this tweet</span><span class="${color}"><b>${change}</b></span></div>
+    ${fromPeak}
+  </div>`;
+}
+
 function hideCard() {
   hideTimer = window.setTimeout(() => card.classList.remove("open"), 150);
 }
@@ -87,8 +141,8 @@ card.addEventListener("mouseleave", hideCard);
 // itself. It adds a small "CT" pill right after it; the pill opens our card.
 function pill(q: string): HTMLElement {
   const el = document.createElement("span");
-  el.textContent = "CT";
-  el.title = "Calltrace: who called it first";
+  el.textContent = "Trace";
+  el.title = "Calltrace: check this token";
   el.dataset.calltrace = "pill";
   el.style.cssText =
     "display:inline-block;margin:0 2px 0 3px;padding:0 5px;border-radius:999px;font:700 10px/16px system-ui,sans-serif;" +
