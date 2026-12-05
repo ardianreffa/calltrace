@@ -298,6 +298,17 @@ describe("content script", () => {
     expect(c.querySelector(".earlier .msg")!.textContent).toContain("Added @OG_caller (1 Nov 2026)");
   });
 
+  it("adds one pill when the cashtag link sits inside a wrapper span (tweet detail page)", async () => {
+    const art = document.createElement("article");
+    art.innerHTML = '<div data-testid="tweetText">Everyone faded <span class="r-wrap"><a href="/search?q=%24DUPE">$DUPE</a></span> at the bottom</div>';
+    document.body.append(art);
+    await new Promise((r) => setTimeout(r, 50));
+    art.querySelector("[data-testid=tweetText]")!.append(document.createTextNode(" ")); // trigger another scan
+    await new Promise((r) => setTimeout(r, 50));
+    const pills = art.querySelectorAll('[data-calltrace="pill"]');
+    expect(pills).toHaveLength(1);
+  });
+
   it("asks the background for the cashtag when the pill is hovered", () => {
     const p = document.querySelector('[data-calltrace="pill"]') as HTMLElement;
     p.dispatchEvent(new Event("mouseenter"));

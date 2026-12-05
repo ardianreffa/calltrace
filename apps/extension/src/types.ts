@@ -92,4 +92,4 @@ export interface SightingItem { tweet: string; handle: string; qs: string[]; sig
 export interface SightingsRequest { type: "sightings"; items: SightingItem[] }
 // "Someone called this earlier": a pasted tweet link for the token on the card.
 export interface SubmitRequest { type: "submit"; url: string; token: string }
-export type SubmitResult = { ok: true; handle: string; tweetedAt: string } | { ok: false; error: string };
+export type SubmitResult = { ok: true; handle: string; tweetedAt: string; alreadyRecorded?: boolean } | { ok: false; error: string };

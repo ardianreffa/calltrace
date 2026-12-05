@@ -237,6 +237,8 @@ export function createApp(
       const st = await sinceCache.wrap(`since:${res.pool.poolAddress}:${Math.floor(t / 60)}`, () => sinceTweet(cg(), res.pool.poolAddress, t, res.pool.priceUsd));
       priceAtTweet = st?.priceAtTweet ?? null;
     } catch { /* price is filled later on demand */ }
+    const existing = await store.callsForToken(res.pool.tokenAddress, 500);
+    const alreadyRecorded = existing.some((x) => x.tweetId === tweetId);
     await store.upsertCall({
       tweetId, handle: tweet.handle, tokenAddress: res.pool.tokenAddress, poolAddress: res.pool.poolAddress,
       tweetedAt: new Date(t * 1000).toISOString(), priceAtTweet, source: "user",
@@ -246,7 +248,7 @@ export function createApp(
     await store.setVerified(tweetId, true).catch(() => {});
     authorCache.set(`author:${tweetId}:${tweet.handle.toLowerCase()}`, true);
     console.info(`[calltrace] submitted @${tweet.handle}/${tweetId} for ${res.pool.tokenAddress}`);
-    return c.json({ ok: true, handle: tweet.handle, tweetId, tweetedAt: new Date(t * 1000).toISOString(), priceAtTweet });
+    return c.json({ ok: true, handle: tweet.handle, tweetId, tweetedAt: new Date(t * 1000).toISOString(), priceAtTweet, alreadyRecorded });
   });
 
   app.onError((err, c) => {

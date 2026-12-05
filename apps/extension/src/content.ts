@@ -164,7 +164,7 @@ function placeCard(anchor: Element) {
 
 let lastAnchor: Element | null = null;
 
-async function showCard(q: string, anchor: Element, refresh = false) {
+async function showCard(q: string, anchor: Element, refresh = false, flash = "") {
   lastAnchor = anchor;
   // A refresh (after adding a tweet) keeps the current content, so the card does not shrink
   // under the mouse and close itself.
@@ -217,7 +217,12 @@ async function showCard(q: string, anchor: Element, refresh = false) {
     span.textContent = img.dataset.initial ?? "?";
     img.replaceWith(span);
   });
-  wireEarlierForm(p.tokenAddress, () => { resolved.clear(); pinCard(); showCard(q, anchor, true); });
+  wireEarlierForm(p.tokenAddress, (note) => { resolved.clear(); pinCard(); showCard(q, anchor, true, note); });
+  if (flash) {
+    const box = card.querySelector<HTMLDetailsElement>(".earlier");
+    const m = card.querySelector<HTMLElement>(".earlier .msg");
+    if (box && m) { box.open = true; m.textContent = flash; m.className = "msg ok"; }
+  }
   placeCard(anchor);
   const caEl = card.querySelector<HTMLElement>(".ca");
   caEl?.addEventListener("click", async () => {
@@ -328,7 +333,7 @@ function earlierForm(): string {
     <div class="msg muted"></div></details>`;
 }
 
-function wireEarlierForm(token: string, refresh: () => void) {
+function wireEarlierForm(token: string, refresh: (note: string) => void) {
   const form = card.querySelector<HTMLFormElement>(".earlier form");
   const msg = card.querySelector<HTMLElement>(".earlier .msg");
   card.querySelector(".earlier")?.addEventListener("toggle", () => placeCard(lastAnchor ?? card));
@@ -345,8 +350,11 @@ function wireEarlierForm(token: string, refresh: () => void) {
       r = { ok: false, error: `${String(err)} (refresh this tab)` };
     }
     if (!r.ok) { msg.textContent = `Not added: ${r.error}`; return; }
-    msg.textContent = `Added @${r.handle} (${shortDate(r.tweetedAt)}). Updating…`;
-    setTimeout(refresh, 600);
+    const done = r.alreadyRecorded
+      ? `@${r.handle}'s tweet (${shortDate(r.tweetedAt)}) was already in the list. Now confirmed ✓`
+      : `Added @${r.handle} (${shortDate(r.tweetedAt)}) ✓`;
+    msg.textContent = `${done}. Updating…`;
+    setTimeout(() => refresh(done), 600);
   });
 }
 
@@ -509,7 +517,7 @@ function scanTweetText(textEl: HTMLElement) {
   // Also covers cashtags rendered as a span or role="link" instead of an <a>: take the innermost
   // element whose whole text is "$TICKER" and anchor the pill after its link wrapper if any.
   textEl.querySelectorAll<HTMLElement>("a, span, [role='link']").forEach((el) => {
-    if (el.dataset.calltrace) return;
+    if (el.dataset.calltrace || el.querySelector("[data-calltrace]")) return;
     const text = (el.textContent ?? "").trim();
     if (!CASHTAG_TEXT.test(text)) return;
     const inner = [...el.querySelectorAll<HTMLElement>("*")].some((c) => !c.dataset.calltrace && (c.textContent ?? "").trim() === text);

@@ -79,8 +79,10 @@ describe("POST /submit", () => {
     const app = createApp(() => client, store, f);
     const res = await post(app, { url: "https://x.com/whoever/status/1996999999999999999?s=20", token: WIF });
     expect(res.status).toBe(200);
-    expect(await res.json()).toMatchObject({ ok: true, handle: "Real_Caller", priceAtTweet: 2.5 });
+    expect(await res.json()).toMatchObject({ ok: true, handle: "Real_Caller", priceAtTweet: 2.5, alreadyRecorded: false });
     expect((await store.callsForToken(WIF, 5))[0]).toMatchObject({ handle: "Real_Caller", source: "user", verified: true, cashtagCount: 1 });
+    const again = await post(app, { url: "https://x.com/Real_Caller/status/1996999999999999999", token: WIF });
+    expect(await again.json()).toMatchObject({ ok: true, alreadyRecorded: true });
   });
 
   it("rejects bad links, deleted tweets and tweets about another token", async () => {
