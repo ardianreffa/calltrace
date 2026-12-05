@@ -37,8 +37,10 @@ export class SupabaseStore implements CallStore {
   kind = "supabase" as const;
   constructor(private url: string, private serviceKey: string, private fetchImpl: Fetch = fetch) {}
 
-  private headers(extra: Record<string, string> = {}) {
-    return { apikey: this.serviceKey, authorization: `Bearer ${this.serviceKey}`, "content-type": "application/json", ...extra };
+  private headers(extra: Record<string, string> = {}): Record<string, string> {
+    // New-style secret keys (sb_secret_...) go in apikey only; legacy service_role JWTs also as Bearer.
+    const auth: Record<string, string> = this.serviceKey.startsWith("sb_") ? {} : { authorization: `Bearer ${this.serviceKey}` };
+    return { apikey: this.serviceKey, ...auth, "content-type": "application/json", ...extra };
   }
 
   async upsertCall(c: CallRecord) {

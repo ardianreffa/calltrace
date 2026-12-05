@@ -60,6 +60,14 @@ describe("SupabaseStore", () => {
     expect(seen[1].url).toContain("order=tweeted_at.asc");
     expect(rows[0].priceAtTweet).toBe(1.5);
   });
+
+  it("sends a new-style sb_secret key only as apikey", async () => {
+    let headers: any;
+    const fetchImpl = (async (_url: string, init?: RequestInit) => { headers = init?.headers; return new Response(null, { status: 201 }); }) as unknown as typeof fetch;
+    await new SupabaseStore("https://x.supabase.co", "sb_secret_abc", fetchImpl).upsertCall(call("1", "a", "2026-12-05T10:00:00Z", 1));
+    expect(headers.apikey).toBe("sb_secret_abc");
+    expect(headers.authorization).toBeUndefined();
+  });
 });
 
 describe("GET /resolve with tweet + handle", () => {
