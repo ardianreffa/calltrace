@@ -88,11 +88,18 @@ const stats = { scans: 0, textBlocks: 0, cashtagPills: 0, caPills: 0 };
 // pills, so each pass re-adds any that are missing instead of remembering what was seen.
 function scanTweetText(textEl: HTMLElement) {
   // A cashtag is any link whose whole text is "$TICKER", whatever its href looks like.
-  textEl.querySelectorAll<HTMLAnchorElement>("a").forEach((a) => {
-    const text = (a.textContent ?? "").trim();
-    if (!CASHTAG_TEXT.test(text) || isPill(a.nextElementSibling)) return;
+  // Also covers cashtags rendered as a span or role="link" instead of an <a>: take the innermost
+  // element whose whole text is "$TICKER" and anchor the pill after its link wrapper if any.
+  textEl.querySelectorAll<HTMLElement>("a, span, [role='link']").forEach((el) => {
+    if (el.dataset.calltrace) return;
+    const text = (el.textContent ?? "").trim();
+    if (!CASHTAG_TEXT.test(text)) return;
+    const inner = [...el.querySelectorAll<HTMLElement>("*")].some((c) => !c.dataset.calltrace && (c.textContent ?? "").trim() === text);
+    if (inner) return; // a child carries the same text; handle the innermost one only
+    const target = (el.closest("a, [role='link']") as HTMLElement | null) ?? el;
+    if (!textEl.contains(target) || isPill(target.nextElementSibling)) return;
     const tag = extractCashtags(text)[0];
-    if (tag) { a.after(pill(`$${tag}`)); stats.cashtagPills++; }
+    if (tag) { target.after(pill(`$${tag}`)); stats.cashtagPills++; }
   });
   // Contract addresses are plain text: one pill at the end of the tweet text.
   if (!textEl.querySelector('[data-calltrace="pill"][data-kind="ca"]')) {
