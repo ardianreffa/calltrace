@@ -5,6 +5,7 @@ import { TtlCache } from "./cache.js";
 import { resolveQuery, type Resolution } from "./resolve.js";
 import { sinceTweet, type SinceTweet } from "./history.js";
 import { storeFromEnv, type CallStore } from "./store.js";
+import { checkFrontRun, type FrontRunCheck } from "./frontrun.js";
 import { HANDLE, TWEET_ID, buildTimeline, snowflakeToUnix, type Timeline } from "./timeline.js";
 
 export function createApp(makeClient: () => CoinGecko = () => new CoinGecko(), store: CallStore = storeFromEnv()) {
@@ -12,6 +13,7 @@ export function createApp(makeClient: () => CoinGecko = () => new CoinGecko(), s
   const resolveCache = new TtlCache<Resolution | null>(60_000);
   const sinceCache = new TtlCache<SinceTweet | null>(60_000);
   const logoCache = new TtlCache<string | null>(3_600_000);
+  const frontRunCache = new TtlCache<FrontRunCheck>(300_000);
   let client: CoinGecko | undefined;
   const cg = () => (client ??= makeClient());
 
@@ -89,9 +91,24 @@ export function createApp(makeClient: () => CoinGecko = () => new CoinGecko(), s
       console.error("[calltrace] timeline failed:", timelineError);
     }
 
+    // Front-run indication for the tweet's author, from their publicly linked wallets.
+    let frontRun: FrontRunCheck | null = null;
+    let frontRunError: string | null = null;
+    if (validTweet) {
+      try {
+        const token = result.pool.tokenAddress;
+        frontRun = await frontRunCache.wrap(`fr:${handle.toLowerCase()}:${token}:${tweetId}`, async () =>
+          checkFrontRun(cg(), handle, await store.kolWallets(handle), token, t),
+        );
+      } catch (err) {
+        frontRunError = err instanceof CoinGeckoError ? `CoinGecko ${err.status ?? "error"} on wallet trades` : err instanceof Error ? err.message : "front-run check unavailable";
+        console.error("[calltrace] front-run check failed:", frontRunError);
+      }
+    }
+
     // Why a call was not recorded, so the card can say so instead of hiding the section.
     const recordSkipped = validTweet ? null : tweetId || handle ? "invalid tweet id or handle" : "no tweet link sent";
-    return c.json({ ...result, ambiguous, sinceTweet: since, sinceTweetError, imageUrl, coingeckoUrl, timeline, timelineError, recordSkipped, attribution: ATTRIBUTION });
+    return c.json({ ...result, ambiguous, sinceTweet: since, sinceTweetError, imageUrl, coingeckoUrl, timeline, timelineError, recordSkipped, frontRun, frontRunError, attribution: ATTRIBUTION });
   });
 
   app.onError((err, c) => {

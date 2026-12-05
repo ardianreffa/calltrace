@@ -11,8 +11,11 @@ export interface CallRecord {
   source: "seed" | "user" | "sighting";
 }
 
+import type { KolWallet } from "./frontrun.js";
+
 export interface CallStore {
   kind: "supabase" | "memory";
+  kolWallets(handle: string): Promise<KolWallet[]>;
   upsertCall(call: CallRecord): Promise<void>;
   callsForToken(tokenAddress: string, limit: number): Promise<CallRecord[]>;
 }
@@ -20,6 +23,10 @@ export interface CallStore {
 export class MemoryStore implements CallStore {
   kind = "memory" as const;
   private calls = new Map<string, CallRecord>();
+  constructor(private wallets: KolWallet[] = []) {}
+  async kolWallets(handle: string) {
+    return this.wallets.filter((w) => w.handle.toLowerCase() === handle.toLowerCase());
+  }
   async upsertCall(call: CallRecord) {
     if (!this.calls.has(call.tweetId)) this.calls.set(call.tweetId, call);
   }
@@ -59,6 +66,15 @@ export class SupabaseStore implements CallStore {
       }),
     });
     if (!res.ok) throw new Error(`supabase insert ${res.status}: ${(await res.text()).slice(0, 160)}`);
+  }
+
+  async kolWallets(handle: string): Promise<KolWallet[]> {
+    // Handles are case-insensitive on X; ilike without wildcards is a case-insensitive equals.
+    const safe = handle.replace(/[^A-Za-z0-9_]/g, "");
+    const q = new URLSearchParams({ select: "handle,wallet,source_url", handle: `ilike.${safe}`, limit: "5" });
+    const res = await this.fetchImpl(`${this.url}/rest/v1/kol_wallets?${q}`, { headers: this.headers() });
+    if (!res.ok) throw new Error(`supabase kol_wallets ${res.status}: ${(await res.text()).slice(0, 160)}`);
+    return ((await res.json()) as any[]).map((r) => ({ handle: r.handle, wallet: r.wallet, sourceUrl: r.source_url }));
   }
 
   async callsForToken(tokenAddress: string, limit: number) {

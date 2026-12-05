@@ -1,0 +1,92 @@
+// Front-run indication: did a caller's publicly linked wallet buy the token shortly before the
+// tweet and sell shortly after? This is an indication with evidence, never an accusation.
+
+import type { CoinGecko } from "./coingecko.js";
+
+export const BEFORE_WINDOW_SEC = 72 * 3600;
+export const AFTER_WINDOW_SEC = 72 * 3600;
+
+export interface KolWallet {
+  handle: string;
+  wallet: string;
+  sourceUrl: string; // public evidence that the wallet belongs to the handle
+}
+
+export interface TradeEvidence {
+  tx: string;
+  at: string;
+  side: "buy" | "sell";
+  usd: number | null;
+  minutesFromTweet: number; // negative = before the tweet
+}
+
+export type FrontRunStatus = "indication" | "bought_before" | "no_trades" | "no_known_wallet";
+
+export interface FrontRunCheck {
+  status: FrontRunStatus;
+  handle: string;
+  wallet: string | null;
+  sourceUrl: string | null;
+  boughtBeforeUsd: number;
+  soldAfterUsd: number;
+  evidence: TradeEvidence[]; // most relevant first, capped
+}
+
+const num = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number(v));
+
+// Classifies trades of one wallet around one tweet. A buy is a trade that receives the token;
+// a sell is one that gives it away. Uses token addresses, not the API's kind, to be explicit.
+export function analyzeTrades(trades: any[], token: string, tweetSec: number): Omit<FrontRunCheck, "handle" | "wallet" | "sourceUrl"> {
+  const ev: TradeEvidence[] = [];
+  for (const t of trades) {
+    const a = t.attributes ?? {};
+    if (a.is_anomalous) continue;
+    const side = a.to_token_address === token ? "buy" : a.from_token_address === token ? "sell" : null;
+    if (!side) continue;
+    const sec = Math.floor(Date.parse(a.block_timestamp) / 1000);
+    const delta = sec - tweetSec;
+    if (side === "buy" && (delta > 0 || delta < -BEFORE_WINDOW_SEC)) continue;
+    if (side === "sell" && (delta <= 0 || delta > AFTER_WINDOW_SEC)) continue;
+    ev.push({ tx: a.tx_hash, at: a.block_timestamp, side, usd: num(a.volume_in_usd), minutesFromTweet: Math.round(delta / 60) });
+  }
+  const sum = (side: "buy" | "sell") => ev.filter((e) => e.side === side).reduce((s, e) => s + (e.usd ?? 0), 0);
+  const boughtBeforeUsd = sum("buy");
+  const soldAfterUsd = sum("sell");
+  const hasBuy = ev.some((e) => e.side === "buy");
+  const hasSell = ev.some((e) => e.side === "sell");
+  // Closest to the tweet first: those are the trades a reader should check.
+  ev.sort((x, y) => Math.abs(x.minutesFromTweet) - Math.abs(y.minutesFromTweet));
+  return {
+    status: hasBuy && hasSell ? "indication" : hasBuy ? "bought_before" : "no_trades",
+    boughtBeforeUsd,
+    soldAfterUsd,
+    evidence: ev.slice(0, 6),
+  };
+}
+
+const iso = (sec: number) => new Date(sec * 1000).toISOString().slice(0, 16);
+
+export async function checkFrontRun(
+  cg: CoinGecko,
+  handle: string,
+  wallets: KolWallet[],
+  token: string,
+  tweetSec: number,
+): Promise<FrontRunCheck> {
+  if (wallets.length === 0) {
+    return { status: "no_known_wallet", handle, wallet: null, sourceUrl: null, boughtBeforeUsd: 0, soldAfterUsd: 0, evidence: [] };
+  }
+  // Check each known wallet (usually one); report the most serious finding.
+  const rank: Record<FrontRunStatus, number> = { indication: 3, bought_before: 2, no_trades: 1, no_known_wallet: 0 };
+  let best: FrontRunCheck | null = null;
+  for (const w of wallets.slice(0, 3)) {
+    const res = await cg.walletTrades(w.wallet, {
+      token,
+      from: iso(tweetSec - BEFORE_WINDOW_SEC),
+      to: iso(Math.min(tweetSec + AFTER_WINDOW_SEC, Math.floor(Date.now() / 1000))),
+    });
+    const found = { handle, wallet: w.wallet, sourceUrl: w.sourceUrl, ...analyzeTrades(res.data ?? [], token, tweetSec) };
+    if (!best || rank[found.status] > rank[best.status]) best = found;
+  }
+  return best!;
+}
