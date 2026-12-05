@@ -169,6 +169,36 @@ describe("content script", () => {
     }
   });
 
+  it("shows a front-run indication with evidence links and a disclaimer", async () => {
+    const send = (globalThis as any).chrome.runtime.sendMessage;
+    send.mockImplementationOnce(async () => ({
+      ok: true,
+      pool: { poolAddress: "P", name: "FRT / SOL", dex: null, tokenAddress: "Mint1111111111111111111111111111111111111", priceUsd: 2, liquidityUsd: 1, poolCreatedAt: null },
+      confidence: "high", ambiguous: false, alternatives: [], attribution: "Data by CoinGecko API",
+      frontRun: {
+        status: "indication", handle: "big_kol", wallet: "W", sourceUrl: "https://example.com/proof",
+        boughtBeforeUsd: 5000, soldAfterUsd: 9000,
+        evidence: [
+          { tx: "TxBuy1", at: "2026-12-05T09:00:00Z", side: "buy", usd: 5000, minutesFromTweet: -45 },
+          { tx: "TxSell1", at: "2026-12-05T11:00:00Z", side: "sell", usd: 9000, minutesFromTweet: 75 },
+        ],
+      },
+    }));
+    const art = document.createElement("article");
+    art.innerHTML = '<a href="/big_kol/status/1996999999999999999"><time datetime="2025-12-05T17:47:57.000Z">1h</time></a><div lang="en"><a href="/x">$FRT</a></div>';
+    document.body.append(art);
+    await new Promise((r) => setTimeout(r, 50));
+    art.querySelector<HTMLElement>('[data-calltrace="pill"]')!.dispatchEvent(new Event("mouseenter"));
+    await new Promise((r) => setTimeout(r, 50));
+    const host = [...document.documentElement.children].find((x) => (x as HTMLElement).shadowRoot) as HTMLElement;
+    const c = host.shadowRoot!.querySelector(".card")!;
+    for (const s of ["Front-run check", "Front-run indication: @big_kol", "Indication only, not proof"]) expect(c.textContent).toContain(s);
+    const links = [...c.querySelectorAll("a")].map((a) => a.getAttribute("href"));
+    expect(links).toContain("https://solscan.io/tx/TxBuy1");
+    expect(links).toContain("https://solscan.io/tx/TxSell1");
+    expect(links).toContain("https://example.com/proof");
+  });
+
   it("asks the background for the cashtag when the pill is hovered", () => {
     const p = document.querySelector('[data-calltrace="pill"]') as HTMLElement;
     p.dispatchEvent(new Event("mouseenter"));

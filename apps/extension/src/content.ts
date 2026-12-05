@@ -1,7 +1,7 @@
 // Content script on x.com: marks cashtags / contract addresses and shows a hover card.
 import { extractAddresses, extractCashtags } from "./extract";
 import { age, usd } from "./format";
-import type { ResolveResult, SinceTweet, Timeline } from "./types";
+import type { FrontRunCheck, ResolveResult, SinceTweet, Timeline } from "./types";
 
 const ATTRIBUTION = "Data by CoinGecko API";
 
@@ -13,7 +13,7 @@ shadow.innerHTML = `<style>
   .card{display:none;position:fixed;min-width:240px;max-width:300px;padding:12px;border-radius:12px;
     background:#0f1419;color:#e7e9ea;font:13px/1.4 system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.4);pointer-events:auto}
   .card.open{display:block} .name{font-weight:700;font-size:14px} .row{display:flex;justify-content:space-between;margin-top:4px}
-  .muted{color:#8b98a5} .head{display:flex;align-items:center;gap:8px} .logo{width:24px;height:24px;border-radius:50%;flex:none;object-fit:cover} .logo.fallback{display:inline-flex;align-items:center;justify-content:center;background:#1d9bf0;color:#fff;font-weight:700;font-size:12px} .name{font-weight:700;font-size:15px} .price{font-weight:600} .ca{margin-top:2px;font:12px ui-monospace,monospace;color:#8b98a5;cursor:pointer} .copy{color:#1d9bf0} .grid{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin-top:8px} .grid span:nth-child(even){text-align:right} .foot{display:flex;justify-content:space-between;align-items:center;margin-top:8px} .foot a{color:#1d9bf0;text-decoration:none;font-size:12px} .sect{font-weight:700;margin-bottom:2px} .call{font-size:12px;margin-top:2px} .call.mine{background:rgba(29,155,240,.15);border-radius:6px;padding:1px 4px} .rank{font-weight:700;color:#ffd166} .note{font-size:10px;color:#8b98a5;margin-top:3px} .foot .attr{margin-top:0} .since{margin-top:8px;padding-top:6px;border-top:1px solid #2f3336} .up{color:#00ba7c} .down{color:#f4212e} .warn{margin-top:6px;color:#ffd166;font-size:12px} .attr{margin-top:8px;font-size:11px;color:#8b98a5}
+  .muted{color:#8b98a5} .head{display:flex;align-items:center;gap:8px} .logo{width:24px;height:24px;border-radius:50%;flex:none;object-fit:cover} .logo.fallback{display:inline-flex;align-items:center;justify-content:center;background:#1d9bf0;color:#fff;font-weight:700;font-size:12px} .name{font-weight:700;font-size:15px} .price{font-weight:600} .ca{margin-top:2px;font:12px ui-monospace,monospace;color:#8b98a5;cursor:pointer} .copy{color:#1d9bf0} .grid{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin-top:8px} .grid span:nth-child(even){text-align:right} .foot{display:flex;justify-content:space-between;align-items:center;margin-top:8px} .foot a{color:#1d9bf0;text-decoration:none;font-size:12px} .sect{font-weight:700;margin-bottom:2px} .call{font-size:12px;margin-top:2px} .call.mine{background:rgba(29,155,240,.15);border-radius:6px;padding:1px 4px} .rank{font-weight:700;color:#ffd166} .alert{color:#f4212e;font-weight:600;font-size:12px} .call a,.note a{color:#1d9bf0;text-decoration:none} .note{font-size:10px;color:#8b98a5;margin-top:3px} .foot .attr{margin-top:0} .since{margin-top:8px;padding-top:6px;border-top:1px solid #2f3336} .up{color:#00ba7c} .down{color:#f4212e} .warn{margin-top:6px;color:#ffd166;font-size:12px} .attr{margin-top:8px;font-size:11px;color:#8b98a5}
 </style><div class="card"></div>`;
 document.documentElement.appendChild(host);
 const card = shadow.querySelector(".card") as HTMLDivElement;
@@ -132,6 +132,7 @@ async function showCard(q: string, anchor: Element) {
     </div>
     ${sinceRows(res.sinceTweet ?? null, res.sinceTweetError ?? (t === undefined ? "tweet time not found on the page" : null))}
     ${timelineRows(res.timeline ?? null, res.timelineError ?? null, res.recordSkipped ?? null)}
+    ${frontRunRows(res.frontRun ?? null, res.frontRunError ?? null)}
     ${res.ambiguous ? `<div class="warn">Unverified match. Other tokens use this ticker: ${res.alternatives.map((a) => escapeHtml(a.name)).join(", ") || "none listed"}</div>` : ""}
     <div class="foot">
       ${res.coingeckoUrl ? `<a href="${escapeHtml(res.coingeckoUrl)}" target="_blank" rel="noopener">View on CoinGecko</a>` : "<span></span>"}
@@ -218,6 +219,31 @@ function timelineRows(tl: Timeline | null, error: string | null, skipped: string
     : tl.thisRank ? "" : "";
   return `<div class="since"><div class="sect">First callers <span class="muted">(${tl.total} seen)</span></div>${rows}${me}
     <div class="note">From tweets seen by Calltrace users</div></div>`;
+}
+
+function rel(mins: number): string {
+  const a = Math.abs(mins);
+  const span = a < 60 ? `${a}m` : a < 48 * 60 ? `${Math.round(a / 60)}h` : `${Math.round(a / 1440)}d`;
+  return mins < 0 ? `${span} before tweet` : `${span} after tweet`;
+}
+
+// Front-run check for the tweet's author. Worded as an indication, always with evidence links.
+function frontRunRows(fr: FrontRunCheck | null, error: string | null): string {
+  if (!fr && !error) return "";
+  const box = (inner: string) => `<div class="since"><div class="sect">Front-run check</div>${inner}</div>`;
+  if (!fr) return box(`<div class="muted">Unavailable (${escapeHtml(error!)})</div>`);
+  const who = `@${escapeHtml(fr.handle)}`;
+  if (fr.status === "no_known_wallet") return box(`<div class="muted">No public wallet on file for ${who}</div>`);
+  const safeUrl = fr.sourceUrl && /^https:\/\//i.test(fr.sourceUrl) ? fr.sourceUrl : null;
+  const source = safeUrl ? ` <a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener">wallet source</a>` : "";
+  if (fr.status === "no_trades") return box(`<div class="muted">${who}'s known wallet did not trade this token around this tweet.${source}</div>`);
+  const proof = fr.evidence.slice(0, 3).map((e) =>
+    `<div class="call"><a href="https://solscan.io/tx/${encodeURIComponent(e.tx)}" target="_blank" rel="noopener">${e.side === "buy" ? "Bought" : "Sold"} ${usd(e.usd)}</a> <span class="muted">${rel(e.minutesFromTweet)}</span></div>`,
+  ).join("");
+  const headline = fr.status === "indication"
+    ? `<div class="alert">Front-run indication: ${who}'s wallet bought ${usd(fr.boughtBeforeUsd)} before this tweet and sold ${usd(fr.soldAfterUsd)} after it.</div>`
+    : `<div class="warn">${who}'s wallet bought ${usd(fr.boughtBeforeUsd)} before this tweet (no sell seen yet).</div>`;
+  return box(`${headline}${proof}<div class="note">Indication only, not proof. Public wallet link:${source || " n/a"}</div>`);
 }
 
 function hideCard() {

@@ -24,6 +24,8 @@ export interface Resolved {
   timeline?: Timeline | null;
   timelineError?: string | null;
   recordSkipped?: string | null;
+  frontRun?: FrontRunCheck | null;
+  frontRunError?: string | null;
   coinId?: string;
   coingeckoUrl?: string;
   attribution: string;
@@ -55,4 +57,22 @@ export interface Timeline {
   total: number;
   thisRank: number | null;
   first: TimelineEntry[];
+}
+
+export interface TradeEvidence {
+  tx: string;
+  at: string;
+  side: "buy" | "sell";
+  usd: number | null;
+  minutesFromTweet: number;
+}
+
+export interface FrontRunCheck {
+  status: "indication" | "bought_before" | "no_trades" | "no_known_wallet";
+  handle: string;
+  wallet: string | null;
+  sourceUrl: string | null;
+  boughtBeforeUsd: number;
+  soldAfterUsd: number;
+  evidence: TradeEvidence[];
 }
