@@ -28,7 +28,7 @@ Built for **Long Tail: A Solana Hackathon** (CoinGecko API x Superteam). **Data 
 Requires Node 20+.
 
 ```bash
-npm install
+npm ci                              # uses the committed lockfile, never rewrites it
 cp .env.example apps/backend/.env   # fill in CG_KEY
 npm run dev:backend                 # http://localhost:8787/health
 npm run build:extension             # builds apps/extension/dist
