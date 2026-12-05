@@ -100,7 +100,7 @@ function parseCount(s: string): number | undefined {
   return Math.round(Number(m[1]) * mult);
 }
 
-export function normaliseText(text: string): string {
+function normaliseText(text: string): string {
   return text.toLowerCase().replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim();
 }
 
