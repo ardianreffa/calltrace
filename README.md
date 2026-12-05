@@ -10,7 +10,7 @@ Built for **Long Tail: A Solana Hackathon** (CoinGecko API x Superteam). **Data 
 
 - **Chrome extension (MV3)** reads cashtags and Solana contract addresses in tweets already on screen (no X API) and shows a hover card.
 - **Backend (Hono, Vercel)** holds the CoinGecko key, caches responses and resolves tickers: contract address first, else the deepest-liquidity Solana pool whose symbol matches.
-- **Supabase** stores calls and public KOL wallets. Run `supabase/migrations/0001_init.sql` then `0002_grants.sql`, `0003_credibility.sql` and `0004_multi_token.sql` in the SQL Editor.
+- **Supabase** stores calls and public KOL wallets. Run `supabase/migrations/0001_init.sql` then `0002_grants.sql`, `0003_credibility.sql`, `0004_multi_token.sql` and `0005_verified.sql` in the SQL Editor.
 - **Solana** memo transactions record calls on-chain (coming next).
 
 ### CoinGecko endpoints used
@@ -50,3 +50,7 @@ Verify with `shasum -a 256 CONCEPT.md` and compare with the memo. `timestamp.mjs
 ## Privacy
 
 With "Help build first-caller history" on (popup, on by default), the extension sends the tweet id, handle, $cashtags or contract address, and simple spam signals (reply or not, cashtag count, view count, a SHA-256 of the normalised text) of public cashtag tweets you scroll past. The tweet text itself is never sent or stored. Turn it off in the popup.
+
+## Who wrote the tweet
+
+The extension never needs the paid X API. Tweet times come from the tweet id (snowflake), so nobody can backdate a call. Authors of the top credible callers, and any tweet a user adds with "Someone called this earlier?", are checked through X's free public oEmbed endpoint (`publish.twitter.com/oembed`): the author comes from X, not from the client, and an added tweet must mention the token's $ticker or contract address. Confirmed callers show a ✓.

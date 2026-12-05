@@ -38,6 +38,7 @@ export const VIEWS_SETTLE_MS = 6 * 3600_000;
 // Why a call is not counted as credible. Empty = credible. Unknown signals never count against it.
 export function spamFlags(c: CallRecord, copyHashes: Set<string>): string[] {
   const flags: string[] = [];
+  if (c.verified === false) flags.push("author not confirmed");
   if (c.isReply) flags.push("reply");
   if ((c.cashtagCount ?? 0) > MAX_CASHTAGS) flags.push(`${c.cashtagCount} cashtags`);
   if (c.textHash && copyHashes.has(c.textHash)) flags.push("copy-paste text");
@@ -68,6 +69,8 @@ export interface TimelineEntry {
   changeSinceCallPct: number | null; // current price vs price at this call
   vsFirstCallPct: number | null; // price at this call vs price at the first call in the same list
   flags: string[]; // spam signals; empty = credible
+  verified: boolean | null; // author confirmed through X oEmbed
+  source: CallRecord["source"];
 }
 
 export interface Timeline {
@@ -106,6 +109,8 @@ export function buildTimeline(
       changeSinceCallPct: pctChange(c.priceAtTweet, currentPrice),
       vsFirstCallPct: i === 0 ? null : pctChange(firstPrice, c.priceAtTweet),
       flags,
+      verified: c.verified ?? null,
+      source: c.source,
     }));
   };
   const flagged = sorted.map((c) => ({ c, flags: spamFlags(c, copies) }));

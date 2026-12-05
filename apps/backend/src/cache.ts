@@ -10,4 +10,8 @@ export class TtlCache<V> {
     this.store.set(key, { value, expires: this.now() + this.ttlMs });
     return value;
   }
+
+  set(key: string, value: V) {
+    this.store.set(key, { value, expires: this.now() + this.ttlMs });
+  }
 }

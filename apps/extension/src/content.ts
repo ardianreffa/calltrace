@@ -1,7 +1,7 @@
 // Content script on x.com: marks cashtags / contract addresses and shows a hover card.
 import { extractAddresses, extractCashtags } from "./extract";
 import { age, shortDate, usd } from "./format";
-import type { FrontRunCheck, ResolveResult, SightingItem, SinceTweet, Timeline, TimelineEntry, TweetSignals } from "./types";
+import type { FrontRunCheck, ResolveResult, SightingItem, SinceTweet, SubmitResult, Timeline, TimelineEntry, TweetSignals } from "./types";
 
 const ATTRIBUTION = "Data by CoinGecko API";
 
@@ -10,10 +10,10 @@ const host = document.createElement("div");
 host.style.cssText = "position:fixed;z-index:2147483647;top:0;left:0;pointer-events:none";
 const shadow = host.attachShadow({ mode: "open" });
 shadow.innerHTML = `<style>
-  .card{display:none;position:fixed;min-width:240px;max-width:300px;padding:12px;border-radius:12px;
+  .card{display:none;position:fixed;min-width:240px;max-width:300px;max-height:calc(100vh - 16px);overflow-y:auto;overscroll-behavior:contain;padding:12px;border-radius:12px;
     background:#0f1419;color:#e7e9ea;font:13px/1.4 system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.4);pointer-events:auto}
   .card.open{display:block} .name{font-weight:700;font-size:14px} .row{display:flex;justify-content:space-between;margin-top:4px}
-  .muted{color:#8b98a5} .head{display:flex;align-items:center;gap:8px} .logo{width:24px;height:24px;border-radius:50%;flex:none;object-fit:cover} .logo.fallback{display:inline-flex;align-items:center;justify-content:center;background:#1d9bf0;color:#fff;font-weight:700;font-size:12px} .name{font-weight:700;font-size:15px} .price{font-weight:600} .ca{margin-top:2px;font:12px ui-monospace,monospace;color:#8b98a5;cursor:pointer} .copy{color:#1d9bf0} .grid{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin-top:8px} .grid span:nth-child(even){text-align:right} .foot{display:flex;justify-content:space-between;align-items:center;margin-top:8px} .foot a{color:#1d9bf0;text-decoration:none;font-size:12px} .sect{font-weight:700;margin-bottom:2px} .call{font-size:12px;margin-top:2px} .call.mine{background:rgba(29,155,240,.15);border-radius:6px;padding:1px 4px} .rank{font-weight:700;color:#ffd166} .alert{color:#f4212e;font-weight:600;font-size:12px} .call a,.note a{color:#1d9bf0;text-decoration:none} .note{font-size:10px;color:#8b98a5;margin-top:3px} .foot .attr{margin-top:0} .since{margin-top:8px;padding-top:6px;border-top:1px solid #2f3336} .up{color:#00ba7c} .down{color:#f4212e} .warn{margin-top:6px;color:#ffd166;font-size:12px} .attr{margin-top:8px;font-size:11px;color:#8b98a5}
+  .muted{color:#8b98a5} .head{display:flex;align-items:center;gap:8px} .logo{width:24px;height:24px;border-radius:50%;flex:none;object-fit:cover} .logo.fallback{display:inline-flex;align-items:center;justify-content:center;background:#1d9bf0;color:#fff;font-weight:700;font-size:12px} .name{font-weight:700;font-size:15px} .price{font-weight:600} .ca{margin-top:2px;font:12px ui-monospace,monospace;color:#8b98a5;cursor:pointer} .copy{color:#1d9bf0} .grid{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin-top:8px} .grid span:nth-child(even){text-align:right} .foot{display:flex;justify-content:space-between;align-items:center;margin-top:8px} .foot a{color:#1d9bf0;text-decoration:none;font-size:12px} .sect{font-weight:700;margin-bottom:2px} .call{font-size:12px;margin-top:2px} .call.mine{background:rgba(29,155,240,.15);border-radius:6px;padding:1px 4px} .rank{font-weight:700;color:#ffd166} .alert{color:#f4212e;font-weight:600;font-size:12px} .call a,.note a{color:#1d9bf0;text-decoration:none} .note{font-size:10px;color:#8b98a5;margin-top:3px} .foot .attr{margin-top:0} .since{margin-top:8px;padding-top:6px;border-top:1px solid #2f3336} .up{color:#00ba7c} .down{color:#f4212e} .warn{margin-top:6px;color:#ffd166;font-size:12px} .attr{margin-top:8px;font-size:11px;color:#8b98a5} .ok{color:#00ba7c;font-weight:700} .earlier{margin-top:4px;font-size:12px} .earlier summary{color:#1d9bf0;cursor:pointer;list-style:none} .earlier form{display:flex;gap:4px;margin-top:4px} .earlier input{flex:1;min-width:0;background:#000;color:#e7e9ea;border:1px solid #2f3336;border-radius:6px;padding:3px 6px;font:12px system-ui,sans-serif} .earlier button{background:#1d9bf0;color:#fff;border:0;border-radius:6px;padding:3px 8px;font:600 12px system-ui,sans-serif;cursor:pointer} .earlier .msg{margin-top:3px}
 </style><div class="card"></div>`;
 document.documentElement.appendChild(host);
 const card = shadow.querySelector(".card") as HTMLDivElement;
@@ -147,12 +147,26 @@ function pct(n: number) {
   return `${sign}${Math.abs(n) >= 100 ? n.toFixed(0) : n.toFixed(1)}%`;
 }
 
-async function showCard(q: string, anchor: Element) {
+// Keeps the card fully on screen: beside the pill when it fits, otherwise to its left, and
+// shifted up as far as needed for pills near the bottom. Taller than the screen = scrolls.
+function placeCard(anchor: Element) {
   const r = anchor.getBoundingClientRect();
-  card.style.left = `${Math.max(8, Math.min(r.right + 8, innerWidth - 320))}px`;
-  card.style.top = `${Math.max(8, Math.min(r.top - 8, innerHeight - 220))}px`;
+  const w = card.offsetWidth || 300;
+  const h = card.offsetHeight || 200;
+  const right = r.right + 8;
+  const left = right + w <= innerWidth - 8 ? right : Math.max(8, r.left - 8 - w);
+  const top = Math.max(8, Math.min(r.top - 8, innerHeight - 8 - h));
+  card.style.left = `${left}px`;
+  card.style.top = `${top}px`;
+}
+
+let lastAnchor: Element | null = null;
+
+async function showCard(q: string, anchor: Element) {
+  lastAnchor = anchor;
   card.innerHTML = `<div class="muted">Loading ${escapeHtml(q)}…</div><div class="attr">${ATTRIBUTION}</div>`;
   card.classList.add("open");
+  placeCard(anchor);
   const req = ++cardRequest;
   const meta = tweetMeta(anchor);
   const t = meta.t;
@@ -162,6 +176,7 @@ async function showCard(q: string, anchor: Element) {
   if (!res.ok) {
     const msg = res.error === "not found" ? `No Solana pool found for ${escapeHtml(q)}` : `Could not load ${escapeHtml(q)}: ${escapeHtml(res.error)}`;
     card.innerHTML = `<div class="muted">${msg}</div><div class="attr">${ATTRIBUTION}</div>`;
+    placeCard(anchor);
     return;
   }
   const p = res.pool;
@@ -184,6 +199,7 @@ async function showCard(q: string, anchor: Element) {
     </div>
     ${sinceRows(res.sinceTweet ?? null, res.sinceTweetError ?? (t === undefined ? "tweet time not found on the page" : null))}
     ${timelineRows(res.timeline ?? null, res.timelineError ?? null, res.recordSkipped ?? null)}
+    ${earlierForm()}
     ${frontRunRows(res.frontRun ?? null, res.frontRunError ?? null)}
     ${res.ambiguous ? `<div class="warn">Unverified match. Other tokens use this ticker: ${res.alternatives.map((a) => escapeHtml(a.name)).join(", ") || "none listed"}</div>` : ""}
     <div class="foot">
@@ -197,6 +213,8 @@ async function showCard(q: string, anchor: Element) {
     span.textContent = img.dataset.initial ?? "?";
     img.replaceWith(span);
   });
+  wireEarlierForm(p.tokenAddress, () => { resolved.clear(); showCard(q, anchor); });
+  placeCard(anchor);
   const caEl = card.querySelector<HTMLElement>(".ca");
   caEl?.addEventListener("click", async () => {
     try {
@@ -287,7 +305,8 @@ function timelineRows(tl: Timeline | null, error: string | null, skipped: string
   const rows = credible.slice(0, 3).map((e) => {
     const mine = thisRank === e.rank ? " mine" : "";
     const now = e.changeSinceCallPct === null ? "" : ` · <span class="${e.changeSinceCallPct >= 0 ? "up" : "down"}">${pct(e.changeSinceCallPct)}</span>`;
-    return `<div class="call${mine}"><span class="rank">#${e.rank}</span> @${escapeHtml(e.handle)} <span class="muted">${when(e)}${e.priceAtTweet !== null ? ` · at ${usd(e.priceAtTweet)}` : ""}</span>${now}</div>`;
+    const tick = e.verified ? ` <span class="ok" title="Author confirmed on X">✓</span>` : "";
+    return `<div class="call${mine}"><span class="rank">#${e.rank}</span> @${escapeHtml(e.handle)}${tick} <span class="muted">${when(e)}${e.priceAtTweet !== null ? ` · at ${usd(e.priceAtTweet)}` : ""}</span>${now}</div>`;
   }).join("");
   let me = "";
   if (thisRank && thisRank > 3) {
@@ -296,6 +315,35 @@ function timelineRows(tl: Timeline | null, error: string | null, skipped: string
     me = `<div class="call mine">This tweet: call #${thisRank} of ${credibleTotal}${vs !== null ? `, price ${pct(vs)} vs first caller` : ""}</div>`;
   }
   return box(title, `${rows}${me}${firstMention}${notCounted}${note}`);
+}
+
+// "Someone called this earlier?": paste a tweet link; the backend checks it on X (oEmbed).
+function earlierForm(): string {
+  return `<details class="earlier"><summary>Someone called this earlier? Add the tweet</summary>
+    <form><input name="url" placeholder="https://x.com/name/status/…" autocomplete="off" /><button type="submit">Add</button></form>
+    <div class="msg muted"></div></details>`;
+}
+
+function wireEarlierForm(token: string, refresh: () => void) {
+  const form = card.querySelector<HTMLFormElement>(".earlier form");
+  const msg = card.querySelector<HTMLElement>(".earlier .msg");
+  card.querySelector(".earlier")?.addEventListener("toggle", () => placeCard(lastAnchor ?? card));
+  form?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const url = (form.elements.namedItem("url") as HTMLInputElement).value.trim();
+    if (!url || !msg) return;
+    msg.textContent = "Checking the tweet on X…";
+    let r: SubmitResult;
+    try {
+      r = (await chrome.runtime.sendMessage({ type: "submit", url, token })) ?? { ok: false, error: "no answer" };
+    } catch (err) {
+      r = { ok: false, error: `${String(err)} (refresh this tab)` };
+    }
+    if (!r.ok) { msg.textContent = `Not added: ${r.error}`; return; }
+    msg.textContent = `Added @${r.handle} (${shortDate(r.tweetedAt)}). Updating…`;
+    setTimeout(refresh, 600);
+  });
 }
 
 function rel(mins: number): string {
@@ -327,6 +375,9 @@ function hideCard() {
   hideTimer = window.setTimeout(() => card.classList.remove("open"), 150);
 }
 card.addEventListener("mouseenter", () => clearTimeout(hideTimer));
+// Typing in the card (the "add earlier tweet" box) must not reach X's keyboard shortcuts
+// (l = like, t = repost, j/k = move): stop key events inside the shadow root.
+for (const type of ["keydown", "keypress", "keyup"]) card.addEventListener(type, (e) => e.stopPropagation());
 card.addEventListener("mouseleave", hideCard);
 
 // X shows its own price card when hovering a cashtag, so Calltrace never binds to the cashtag

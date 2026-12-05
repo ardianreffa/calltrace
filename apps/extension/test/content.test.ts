@@ -262,6 +262,42 @@ describe("content script", () => {
     expect(text).not.toContain("SLOWA");
   });
 
+  it("keeps the card on screen for a pill near the bottom and lets the user add an earlier tweet", async () => {
+    const send = (globalThis as any).chrome.runtime.sendMessage;
+    send.mockImplementationOnce(async () => ({
+      ok: true,
+      pool: { poolAddress: "P", name: "LOW / SOL", dex: null, tokenAddress: "Mint1111111111111111111111111111111111111", priceUsd: 2, liquidityUsd: 1, poolCreatedAt: null },
+      confidence: "high", ambiguous: false, alternatives: [], attribution: "Data by CoinGecko API",
+      timeline: { poolCreatedAt: null, total: 2, thisRank: 2, first: [], credibleTotal: 2, thisCredibleRank: 2, thisFlags: [],
+        credible: [
+          { rank: 1, handle: "checked", tweetId: "1", tweetedAt: "2026-12-05T10:00:00Z", priceAtTweet: 1, minutesAfterPool: 30, changeSinceCallPct: 100, vsFirstCallPct: null, flags: [], verified: true },
+          { rank: 2, handle: "me", tweetId: "1996999999999999992", tweetedAt: "2026-12-05T11:00:00Z", priceAtTweet: 1.5, minutesAfterPool: 90, changeSinceCallPct: 33, vsFirstCallPct: 50, flags: [], verified: null },
+        ] },
+    }));
+    const art = document.createElement("article");
+    art.innerHTML = '<a href="/me/status/1996999999999999992"><time datetime="2025-12-05T17:47:57.000Z">1h</time></a><div lang="en"><a href="/x">$LOW</a></div>';
+    document.body.append(art);
+    await new Promise((r) => setTimeout(r, 50));
+    const p = art.querySelector<HTMLElement>('[data-calltrace="pill"]')!;
+    p.getBoundingClientRect = () => ({ top: innerHeight - 20, bottom: innerHeight - 4, left: innerWidth - 40, right: innerWidth - 10, width: 30, height: 16, x: 0, y: 0, toJSON() {} }) as DOMRect;
+    p.dispatchEvent(new Event("mouseenter"));
+    await new Promise((r) => setTimeout(r, 80));
+    const host = [...document.documentElement.children].find((x) => (x as HTMLElement).shadowRoot) as HTMLElement;
+    const c = host.shadowRoot!.querySelector<HTMLElement>(".card")!;
+    expect(parseFloat(c.style.top)).toBeLessThanOrEqual(innerHeight - 8 - 200);
+    expect(parseFloat(c.style.left)).toBeLessThan(innerWidth - 40);
+    expect(c.textContent).toContain("@checked ✓");
+    expect(c.textContent).not.toContain("@me ✓");
+
+    send.mockImplementationOnce(async () => ({ ok: true, handle: "OG_caller", tweetedAt: "2026-11-01T10:00:00Z" }));
+    const form = c.querySelector<HTMLFormElement>(".earlier form")!;
+    (form.elements.namedItem("url") as HTMLInputElement).value = "https://x.com/og_caller/status/1990000000000000000";
+    form.dispatchEvent(new Event("submit", { cancelable: true }));
+    await new Promise((r) => setTimeout(r, 30));
+    expect(send).toHaveBeenCalledWith({ type: "submit", url: "https://x.com/og_caller/status/1990000000000000000", token: "Mint1111111111111111111111111111111111111" });
+    expect(c.querySelector(".earlier .msg")!.textContent).toContain("Added @OG_caller (1 Nov 2026)");
+  });
+
   it("asks the background for the cashtag when the pill is hovered", () => {
     const p = document.querySelector('[data-calltrace="pill"]') as HTMLElement;
     p.dispatchEvent(new Event("mouseenter"));

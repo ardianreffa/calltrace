@@ -15,6 +15,7 @@ export interface CallRecord {
   views?: number | null;
   textHash?: string | null;
   seenAt?: string | null; // when Calltrace first recorded it (ISO)
+  verified?: boolean | null; // author confirmed through oEmbed; null = not checked
 }
 
 import type { KolWallet } from "./frontrun.js";
@@ -26,6 +27,8 @@ export interface CallStore {
   callsForToken(tokenAddress: string, limit: number): Promise<CallRecord[]>;
   // Fill in the price at tweet time for a call recorded without one (passive sightings).
   setPrice(tweetId: string, tokenAddress: string, price: number): Promise<void>;
+  // Record the oEmbed author check for every token row of one tweet.
+  setVerified(tweetId: string, verified: boolean): Promise<void>;
 }
 
 export class MemoryStore implements CallStore {
@@ -42,6 +45,9 @@ export class MemoryStore implements CallStore {
   async setPrice(tweetId: string, tokenAddress: string, price: number) {
     const c = this.calls.get(`${tweetId}:${tokenAddress}`);
     if (c && c.priceAtTweet === null) c.priceAtTweet = price;
+  }
+  async setVerified(tweetId: string, verified: boolean) {
+    for (const c of this.calls.values()) if (c.tweetId === tweetId) c.verified = verified;
   }
   async callsForToken(tokenAddress: string, limit: number) {
     return [...this.calls.values()]
@@ -67,6 +73,8 @@ export class SupabaseStore implements CallStore {
   legacySchema = false;
   // True once a request shows migration 0004 has not been run: one token per tweet.
   singleTokenKey = false;
+  // True once a request shows migration 0005 has not been run: no verified column.
+  noVerifiedColumn = false;
 
   private static missingColumn(status: number, body: string) {
     return (status === 400 || status === 404) && /42703|PGRST204|column/i.test(body);
@@ -85,6 +93,7 @@ export class SupabaseStore implements CallStore {
     if (!this.legacySchema) {
       Object.assign(row, { is_reply: c.isReply ?? null, cashtag_count: c.cashtagCount ?? null, views: c.views ?? null, text_hash: c.textHash ?? null });
     }
+    if (!this.noVerifiedColumn && c.verified !== undefined && c.verified !== null) row.verified = c.verified;
     const conflict = this.singleTokenKey ? "tweet_id" : "tweet_id,token_address";
     const res = await this.fetchImpl(`${this.url}/rest/v1/calls?on_conflict=${conflict}`, {
       method: "POST",
@@ -94,6 +103,7 @@ export class SupabaseStore implements CallStore {
     });
     if (!res.ok) {
       const body = await res.text();
+      if (this.verifiedMissing(res.status, body)) return this.upsertCall(c);
       if (!this.legacySchema && SupabaseStore.missingColumn(res.status, body)) {
         console.warn("[calltrace] calls table has no spam-signal columns yet: run supabase/migrations/0003_credibility.sql");
         this.legacySchema = true;
@@ -118,6 +128,28 @@ export class SupabaseStore implements CallStore {
     if (!res.ok) throw new Error(`supabase update ${res.status}: ${(await res.text()).slice(0, 160)}`);
   }
 
+  private verifiedMissing(status: number, body: string) {
+    if (this.noVerifiedColumn || !SupabaseStore.missingColumn(status, body) || !/verified/.test(body)) return false;
+    console.warn("[calltrace] calls table has no verified column yet: run supabase/migrations/0005_verified.sql");
+    this.noVerifiedColumn = true;
+    return true;
+  }
+
+  async setVerified(tweetId: string, verified: boolean) {
+    if (this.noVerifiedColumn) return;
+    const q = new URLSearchParams({ tweet_id: `eq.${tweetId}` });
+    const res = await this.fetchImpl(`${this.url}/rest/v1/calls?${q}`, {
+      method: "PATCH",
+      headers: this.headers({ prefer: "return=minimal" }),
+      body: JSON.stringify({ verified }),
+    });
+    if (!res.ok) {
+      const body = await res.text();
+      if (this.verifiedMissing(res.status, body)) return;
+      throw new Error(`supabase update ${res.status}: ${body.slice(0, 160)}`);
+    }
+  }
+
   async kolWallets(handle: string): Promise<KolWallet[]> {
     // Handles are case-insensitive on X; ilike without wildcards is a case-insensitive equals.
     const safe = handle.replace(/[^A-Za-z0-9_]/g, "");
@@ -130,7 +162,7 @@ export class SupabaseStore implements CallStore {
   async callsForToken(tokenAddress: string, limit: number): Promise<CallRecord[]> {
     const base = "tweet_id,handle,token_address,pool_address,tweeted_at,price_at_tweet,source,created_at";
     const q = new URLSearchParams({
-      select: this.legacySchema ? base : `${base},is_reply,cashtag_count,views,text_hash`,
+      select: (this.legacySchema ? base : `${base},is_reply,cashtag_count,views,text_hash`) + (this.noVerifiedColumn ? "" : ",verified"),
       token_address: `eq.${tokenAddress}`,
       order: "tweeted_at.asc",
       limit: String(limit),
@@ -138,6 +170,7 @@ export class SupabaseStore implements CallStore {
     const res = await this.fetchImpl(`${this.url}/rest/v1/calls?${q}`, { headers: this.headers() });
     if (!res.ok) {
       const body = await res.text();
+      if (this.verifiedMissing(res.status, body)) return this.callsForToken(tokenAddress, limit);
       if (!this.legacySchema && SupabaseStore.missingColumn(res.status, body)) {
         console.warn("[calltrace] calls table has no spam-signal columns yet: run supabase/migrations/0003_credibility.sql");
         this.legacySchema = true;
@@ -159,6 +192,7 @@ export class SupabaseStore implements CallStore {
       views: r.views === null || r.views === undefined ? null : Number(r.views),
       textHash: r.text_hash ?? null,
       seenAt: r.created_at ?? null,
+      verified: r.verified ?? null,
     }));
   }
 }

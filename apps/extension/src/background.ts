@@ -1,5 +1,5 @@
 // Service worker: the only place that talks to the Calltrace backend.
-import type { ResolveRequest, ResolveResult, SightingsRequest } from "./types";
+import type { ResolveRequest, ResolveResult, SightingsRequest, SubmitRequest } from "./types";
 
 declare const __CALLTRACE_API__: string;
 
@@ -44,7 +44,21 @@ function resolveParams(msg: ResolveRequest): string {
   return p.toString();
 }
 
-chrome.runtime.onMessage.addListener((msg: ResolveRequest | SightingsRequest, _sender, reply: (r: any) => void) => {
+chrome.runtime.onMessage.addListener((msg: ResolveRequest | SightingsRequest | SubmitRequest, _sender, reply: (r: any) => void) => {
+  if (msg?.type === "submit") {
+    fetch(`${__CALLTRACE_API__}/submit`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ url: msg.url, token: msg.token }),
+      signal: AbortSignal.timeout(15_000),
+    })
+      .then(async (res) => {
+        const body = await res.json().catch(() => ({}));
+        reply(res.ok ? { ok: true, ...body } : { ok: false, error: body.error ?? `HTTP ${res.status}` });
+      })
+      .catch((e) => reply({ ok: false, error: `backend unreachable: ${String(e)}` }));
+    return true;
+  }
   if (msg?.type === "sightings") {
     fetch(`${__CALLTRACE_API__}/sightings`, {
       method: "POST",

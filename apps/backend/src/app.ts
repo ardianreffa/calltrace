@@ -2,9 +2,10 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { ATTRIBUTION, CoinGecko, CoinGeckoError } from "./coingecko.js";
 import { TtlCache } from "./cache.js";
-import { resolveQuery, type Resolution } from "./resolve.js";
+import { normSymbol, resolveQuery, type Resolution } from "./resolve.js";
 import { sinceTweet, type SinceTweet } from "./history.js";
-import { storeFromEnv, type CallStore } from "./store.js";
+import { storeFromEnv, type CallRecord, type CallStore } from "./store.js";
+import { TWEET_URL, fetchTweet, textHash, verifyAuthor } from "./oembed.js";
 import { checkFrontRun, type FrontRunCheck } from "./frontrun.js";
 import { HANDLE, TWEET_ID, buildTimeline, parseSignals, snowflakeToUnix, type Timeline } from "./timeline.js";
 
@@ -12,7 +13,11 @@ const MAX_SIGHTINGS = 25;
 // A cashtag ($WIF) or a Solana address.
 const SIGHT_QUERY = /^(\$[A-Za-z][A-Za-z0-9_]{0,14}|[1-9A-HJ-NP-Za-km-z]{32,44})$/;
 
-export function createApp(makeClient: () => CoinGecko = () => new CoinGecko(), store: CallStore = storeFromEnv()) {
+export function createApp(
+  makeClient: () => CoinGecko = () => new CoinGecko(),
+  store: CallStore = storeFromEnv(),
+  webFetch: typeof fetch = fetch, // for X oEmbed; injectable for tests
+) {
   const app = new Hono();
   const resolveCache = new TtlCache<Resolution | null>(60_000);
   const sinceCache = new TtlCache<SinceTweet | null>(60_000);
@@ -21,6 +26,28 @@ export function createApp(makeClient: () => CoinGecko = () => new CoinGecko(), s
   // Passive sightings resolve many cashtags; keep their answers longer to spare the API.
   const sightResolveCache = new TtlCache<Resolution | null>(15 * 60_000);
   const sighted = new Set<string>(); // tweet:query pairs already handled by this process
+  const authorCache = new TtlCache<boolean | null>(24 * 3600_000);
+
+  // Confirm the authors of the top credible callers through X oEmbed, so a client cannot claim
+  // someone else's tweet id. A failed check removes the call from the credible list.
+  async function verifyTop(calls: CallRecord[], poolCreatedAt: string | null, price: number | null, thisTweetId?: string): Promise<Timeline> {
+    let tl = buildTimeline(calls, poolCreatedAt, price, thisTweetId);
+    for (let round = 0; round < 3; round++) {
+      const todo = tl.credible.slice(0, 3).filter((e) => e.verified === null && e.source !== "seed");
+      if (!todo.length) break;
+      let changed = false;
+      await Promise.all(todo.map(async (e) => {
+        const ok = await authorCache.wrap(`author:${e.tweetId}:${e.handle.toLowerCase()}`, () => verifyAuthor(e.handle, e.tweetId, webFetch));
+        if (ok === null) return;
+        for (const c of calls) if (c.tweetId === e.tweetId) c.verified = ok;
+        changed ||= ok === false;
+        await store.setVerified(e.tweetId, ok).catch((err) => console.warn("[calltrace] save verified failed:", err instanceof Error ? err.message : err));
+      }));
+      tl = buildTimeline(calls, poolCreatedAt, price, thisTweetId);
+      if (!changed) break;
+    }
+    return tl;
+  }
   let client: CoinGecko | undefined;
   const cg = () => (client ??= makeClient());
 
@@ -111,7 +138,7 @@ export function createApp(makeClient: () => CoinGecko = () => new CoinGecko(), s
         }
       }
       console.info(`[calltrace] ${validTweet ? `recorded @${handle}/${tweetId}` : "no tweet to record"}; ${calls.length} call(s) for ${result.pool.tokenAddress} in ${store.kind}`);
-      timeline = buildTimeline(calls, result.pool.poolCreatedAt, result.pool.priceUsd, validTweet ? tweetId : undefined);
+      timeline = await verifyTop(calls, result.pool.poolCreatedAt, result.pool.priceUsd, validTweet ? tweetId : undefined);
     } catch (err) {
       timelineError = err instanceof Error ? err.message : "timeline unavailable";
       console.error("[calltrace] timeline failed:", timelineError);
@@ -177,6 +204,43 @@ export function createApp(makeClient: () => CoinGecko = () => new CoinGecko(), s
     }
     if (recorded) console.info(`[calltrace] sightings: ${recorded} recorded, ${skipped} skipped`);
     return c.json({ recorded, skipped });
+  });
+
+  // POST /submit {url, token}: "someone called this earlier". The tweet is looked up through
+  // X oEmbed: the author comes from X (not from the URL), the text must mention the token, and
+  // the time comes from the tweet id. Recorded as source 'user', verified.
+  app.post("/submit", async (c) => {
+    const body = await c.req.json().catch(() => null);
+    const m = typeof body?.url === "string" ? body.url.trim().match(TWEET_URL) : null;
+    const token = typeof body?.token === "string" ? body.token.trim() : "";
+    if (!m) return c.json({ error: "paste a tweet link like https://x.com/name/status/123..." }, 400);
+    if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(token)) return c.json({ error: "missing token address" }, 400);
+    const tweetId = m[2];
+    const tweet = await fetchTweet(m[1], tweetId, webFetch);
+    if (tweet.status === "not_found") return c.json({ error: "tweet not found (deleted or private)" }, 404);
+    if (tweet.status !== "ok" || !tweet.handle || tweet.text === null) return c.json({ error: "could not read the tweet from X right now, try again" }, 502);
+    const res = await resolveCache.wrap(`resolve:${token.toLowerCase()}`, () => resolveQuery(cg(), token));
+    if (!res) return c.json({ error: "token not found" }, 404);
+    const symbol = normSymbol(res.pool.name.split(" / ")[0] ?? "");
+    const tags = [...new Set((tweet.text.match(/\$[A-Za-z][A-Za-z0-9_]{0,14}\b/g) ?? []).map((t) => normSymbol(t)))];
+    const mentions = tweet.text.includes(res.pool.tokenAddress) || (symbol !== "" && tags.includes(symbol));
+    if (!mentions) return c.json({ error: `this tweet does not mention $${symbol} or its contract address` }, 422);
+    const t = snowflakeToUnix(tweetId)!;
+    let priceAtTweet: number | null = null;
+    try {
+      const st = await sinceCache.wrap(`since:${res.pool.poolAddress}:${Math.floor(t / 60)}`, () => sinceTweet(cg(), res.pool.poolAddress, t, res.pool.priceUsd));
+      priceAtTweet = st?.priceAtTweet ?? null;
+    } catch { /* price is filled later on demand */ }
+    await store.upsertCall({
+      tweetId, handle: tweet.handle, tokenAddress: res.pool.tokenAddress, poolAddress: res.pool.poolAddress,
+      tweetedAt: new Date(t * 1000).toISOString(), priceAtTweet, source: "user",
+      cashtagCount: tags.length, textHash: textHash(tweet.text), verified: true,
+    });
+    // An earlier sighting of the same tweet keeps its row; mark it verified too.
+    await store.setVerified(tweetId, true).catch(() => {});
+    authorCache.set(`author:${tweetId}:${tweet.handle.toLowerCase()}`, true);
+    console.info(`[calltrace] submitted @${tweet.handle}/${tweetId} for ${res.pool.tokenAddress}`);
+    return c.json({ ok: true, handle: tweet.handle, tweetId, tweetedAt: new Date(t * 1000).toISOString(), priceAtTweet });
   });
 
   app.onError((err, c) => {

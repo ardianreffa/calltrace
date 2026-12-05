@@ -51,6 +51,8 @@ export interface TimelineEntry {
   changeSinceCallPct: number | null;
   vsFirstCallPct: number | null;
   flags?: string[];
+  verified?: boolean | null;
+  source?: "seed" | "user" | "sighting";
 }
 
 export interface Timeline {
@@ -88,3 +90,6 @@ export interface FrontRunCheck {
 // A cashtag tweet seen on the page (feed, search or profile), recorded without a hover.
 export interface SightingItem { tweet: string; handle: string; qs: string[]; signals: TweetSignals }
 export interface SightingsRequest { type: "sightings"; items: SightingItem[] }
+// "Someone called this earlier": a pasted tweet link for the token on the card.
+export interface SubmitRequest { type: "submit"; url: string; token: string }
+export type SubmitResult = { ok: true; handle: string; tweetedAt: string } | { ok: false; error: string };
