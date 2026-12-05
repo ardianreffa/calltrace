@@ -2,11 +2,11 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { ATTRIBUTION, CoinGecko, CoinGeckoError } from "./coingecko.js";
 import { TtlCache } from "./cache.js";
-import { SOLANA_ADDRESS, pickDeepestPool } from "./resolve.js";
+import { resolveQuery, type Resolution } from "./resolve.js";
 
 export function createApp(makeClient: () => CoinGecko = () => new CoinGecko()) {
   const app = new Hono();
-  const cache = new TtlCache<unknown>(60_000);
+  const resolveCache = new TtlCache<Resolution | null>(60_000);
   let client: CoinGecko | undefined;
   const cg = () => (client ??= makeClient());
 
@@ -21,17 +21,11 @@ export function createApp(makeClient: () => CoinGecko = () => new CoinGecko()) {
     const q = (c.req.query("q") ?? "").trim();
     if (!q) return c.json({ error: "missing q" }, 400);
 
-    const pool = await cache.wrap(`resolve:${q.toLowerCase()}`, async () => {
-      if (SOLANA_ADDRESS.test(q)) {
-        const res = await cg().tokenPools(q);
-        return pickDeepestPool(res.data ?? []);
-      }
-      const res = await cg().searchPools(q.replace(/^\$/, ""));
-      return pickDeepestPool(res.data ?? [], q);
-    });
-
-    if (!pool) return c.json({ error: "not found", attribution: ATTRIBUTION }, 404);
-    return c.json({ pool, attribution: ATTRIBUTION });
+    const result = await resolveCache.wrap(`resolve:${q.toLowerCase()}`, () => resolveQuery(cg(), q));
+    if (!result) return c.json({ error: "not found", attribution: ATTRIBUTION }, 404);
+    // ambiguous = the UI should show "did you mean" with the alternatives.
+    const ambiguous = result.confidence !== "high";
+    return c.json({ ...result, ambiguous, attribution: ATTRIBUTION });
   });
 
   app.onError((err, c) => {

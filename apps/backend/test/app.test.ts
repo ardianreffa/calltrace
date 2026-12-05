@@ -2,21 +2,52 @@ import { describe, expect, it } from "vitest";
 import { createApp } from "../src/app.js";
 import { fakeClient, fixture } from "./helpers.js";
 
+const wifRoutes = () => ({
+  "/onchain/search/pools": fixture("search_pools_wif"),
+  "/onchain/networks/solana/tokens/": fixture("token_pools_wif"),
+  "/search": fixture("search_coins_wif"),
+  "/coins/wif-copycat-eth": { id: "wif-copycat-eth", platforms: { ethereum: "0xabc" } },
+  "/coins/dogwifcoin": fixture("coin_dogwifcoin"),
+});
+
 describe("GET /resolve", () => {
-  it("resolves a cashtag to the deepest pool whose symbol matches", async () => {
-    const { client } = fakeClient({ "/onchain/search/pools": fixture("search_pools_wif") });
+  it("resolves $WIF to the CoinGecko-listed dogwifhat mint, not the pump.fun copycat", async () => {
+    const { client } = fakeClient(wifRoutes());
     const res = await createApp(() => client).request("/resolve?q=$WIF");
     expect(res.status).toBe(200);
     const body = await res.json();
-    expect(body.pool.poolAddress).toBe("PoolDeep1111111111111111111111111111111");
     expect(body.pool.tokenAddress).toBe("EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm");
+    expect(body.pool.poolAddress).toBe("PoolDeep1111111111111111111111111111111");
+    expect(body.source).toBe("coingecko_listing");
+    expect(body.confidence).toBe("high");
+    expect(body.ambiguous).toBe(false);
+    expect(body.alternatives.map((p: any) => p.tokenAddress)).toContain("CaPnzdWpN7NJyEAZV2umZd1Pp5xfEbqMYxRwJaL7pump");
     expect(body.attribution).toBe("Data by CoinGecko API");
   });
 
+  it("without a listing, skips thin or brand-new pools and flags low confidence", async () => {
+    const routes = { ...wifRoutes(), "/search": { coins: [] } };
+    const { client } = fakeClient(routes);
+    const res = await createApp(() => client).request("/resolve?q=$WIF");
+    const body = await res.json();
+    // The copycat ($1.3K liquidity) fails the floor; WIF2 has a different symbol.
+    expect(body.pool.tokenAddress).toBe("EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm");
+    expect(body.source).toBe("onchain_search");
+    expect(body.ambiguous).toBe(true);
+  });
+
+  it("returns 404 when only copycats exist", async () => {
+    const pools = fixture("search_pools_wif");
+    pools.data = pools.data.filter((p: any) => p.attributes.name === "wif / SOL");
+    const { client } = fakeClient({ ...wifRoutes(), "/search": { coins: [] }, "/onchain/search/pools": pools });
+    expect((await createApp(() => client).request("/resolve?q=$WIF")).status).toBe(404);
+  });
+
   it("uses token pools when given a contract address", async () => {
-    const { client, calls } = fakeClient({ "/onchain/networks/solana/tokens/": fixture("search_pools_wif") });
+    const { client, calls } = fakeClient(wifRoutes());
     const res = await createApp(() => client).request("/resolve?q=EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm");
     expect(res.status).toBe(200);
+    expect((await res.json()).source).toBe("contract_address");
     expect(calls[0].url.pathname).toContain("/tokens/EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm/pools");
   });
 

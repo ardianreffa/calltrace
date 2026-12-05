@@ -1,11 +1,11 @@
 {
-  "_note": "Illustrative fixture shaped like /onchain/search/pools. Values are made up for tests.",
+  "_note": "Shaped like /onchain/search/pools?query=WIF. The copycat row mirrors what the live API returned on 5 Dec 2026; other values are illustrative.",
   "data": [
-    {"id": "solana_PoolSmall111111111111111111111111111111", "type": "pool",
-     "attributes": {"address": "PoolSmall111111111111111111111111111111", "name": "WIF / SOL", "base_token_price_usd": "1.80", "reserve_in_usd": "120000", "pool_created_at": "2024-01-02T00:00:00Z"},
-     "relationships": {"base_token": {"data": {"id": "solana_EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", "type": "token"}}, "dex": {"data": {"id": "raydium", "type": "dex"}}}},
+    {"id": "solana_9bm9UatSqjSJgaFsvL9ddyZzYao32xEc8zxNTh4afFo8", "type": "pool",
+     "attributes": {"address": "9bm9UatSqjSJgaFsvL9ddyZzYao32xEc8zxNTh4afFo8", "name": "wif / SOL", "base_token_price_usd": "0.0000016918", "reserve_in_usd": "1319.584", "pool_created_at": "2026-12-04T20:56:31Z"},
+     "relationships": {"base_token": {"data": {"id": "solana_CaPnzdWpN7NJyEAZV2umZd1Pp5xfEbqMYxRwJaL7pump", "type": "token"}}, "dex": {"data": {"id": "pump-fun", "type": "dex"}}}},
     {"id": "solana_PoolDeep1111111111111111111111111111111", "type": "pool",
-     "attributes": {"address": "PoolDeep1111111111111111111111111111111", "name": "WIF / SOL", "base_token_price_usd": "1.81", "reserve_in_usd": "9500000", "pool_created_at": "2023-11-20T00:00:00Z"},
+     "attributes": {"address": "PoolDeep1111111111111111111111111111111", "name": "$WIF / SOL", "base_token_price_usd": "1.81", "reserve_in_usd": "9500000", "pool_created_at": "2023-11-20T00:00:00Z"},
      "relationships": {"base_token": {"data": {"id": "solana_EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", "type": "token"}}, "dex": {"data": {"id": "orca", "type": "dex"}}}},
     {"id": "solana_PoolFake1111111111111111111111111111111", "type": "pool",
      "attributes": {"address": "PoolFake1111111111111111111111111111111", "name": "WIF2 / SOL", "base_token_price_usd": "0.0001", "reserve_in_usd": "99000000", "pool_created_at": "2026-12-01T00:00:00Z"},

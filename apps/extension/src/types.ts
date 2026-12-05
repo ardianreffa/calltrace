@@ -8,5 +8,13 @@ export interface PoolSummary {
   poolCreatedAt: string | null;
 }
 
-export type ResolveResult = { ok: true; pool: PoolSummary; attribution: string } | { ok: false; error: string };
+export interface Resolved {
+  ok: true;
+  pool: PoolSummary;
+  confidence: "high" | "medium" | "low";
+  ambiguous: boolean;
+  alternatives: PoolSummary[];
+  attribution: string;
+}
+export type ResolveResult = Resolved | { ok: false; error: string };
 export interface ResolveRequest { type: "resolve"; q: string }

@@ -8,7 +8,7 @@ chrome.runtime.onMessage.addListener((msg: ResolveRequest, _sender, reply: (r: R
   fetch(`${__CALLTRACE_API__}/resolve?q=${encodeURIComponent(msg.q)}`)
     .then(async (res) => {
       const body = await res.json();
-      reply(res.ok ? { ok: true, pool: body.pool, attribution: body.attribution } : { ok: false, error: body.error ?? `HTTP ${res.status}` });
+      reply(res.ok ? { ok: true, ...body } : { ok: false, error: body.error ?? `HTTP ${res.status}` });
     })
     .catch((e) => reply({ ok: false, error: String(e) }));
   return true; // keep the channel open for the async reply

@@ -14,7 +14,7 @@ shadow.innerHTML = `<style>
   .card{display:none;position:fixed;min-width:240px;max-width:300px;padding:12px;border-radius:12px;
     background:#0f1419;color:#e7e9ea;font:13px/1.4 system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.4);pointer-events:auto}
   .card.open{display:block} .name{font-weight:700;font-size:14px} .row{display:flex;justify-content:space-between;margin-top:4px}
-  .muted{color:#8b98a5} .attr{margin-top:8px;font-size:11px;color:#8b98a5}
+  .muted{color:#8b98a5} .warn{margin-top:6px;color:#ffd166;font-size:12px} .attr{margin-top:8px;font-size:11px;color:#8b98a5}
 </style><div class="card"></div>`;
 document.documentElement.appendChild(host);
 const card = shadow.querySelector(".card") as HTMLDivElement;
@@ -47,6 +47,7 @@ async function showCard(q: string, anchor: Element) {
     <div class="row"><span class="muted">Price</span><span>${usd(p.priceUsd)}</span></div>
     <div class="row"><span class="muted">Liquidity</span><span>${usd(p.liquidityUsd)}</span></div>
     <div class="row"><span class="muted">Pool age</span><span>${age(p.poolCreatedAt)}</span></div>
+    ${res.ambiguous ? `<div class="warn">Unverified match. Other tokens use this ticker: ${res.alternatives.map((a) => escapeHtml(a.name)).join(", ") || "none listed"}</div>` : ""}
     <div class="attr">${ATTRIBUTION}</div>`;
 }
 

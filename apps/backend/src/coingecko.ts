@@ -49,6 +49,16 @@ export class CoinGecko {
     return (await res.json()) as T;
   }
 
+  // Core (non-onchain) search: coins listed on CoinGecko, ranked by market cap.
+  searchCoins(query: string) {
+    return this.get("/search", { query });
+  }
+
+  // Coin detail, used for platforms.solana (the listed mint address).
+  coin(id: string) {
+    return this.get(`/coins/${id}`, { localization: "false", tickers: "false", market_data: "false", community_data: "false", developer_data: "false", sparkline: "false" });
+  }
+
   searchPools(query: string, network = "solana") {
     return this.get("/onchain/search/pools", { query, network });
   }
