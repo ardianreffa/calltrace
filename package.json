@@ -1,0 +1,11 @@
+{
+  "name": "calltrace",
+  "private": true,
+  "workspaces": ["apps/*"],
+  "scripts": {
+    "dev:backend": "npm run dev -w @calltrace/backend",
+    "build:extension": "npm run build -w @calltrace/extension",
+    "test": "npm test --workspaces --if-present",
+    "typecheck": "npm run typecheck --workspaces --if-present"
+  }
+}

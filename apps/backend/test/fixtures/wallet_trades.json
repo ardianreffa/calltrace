@@ -1,0 +1,14 @@
+{
+  "_note": "Trimmed from a real /onchain/networks/solana/wallets/{address}/trades response (5 Dec 2026). Amounts filled in for tests.",
+  "data": [
+    {"id": "solana_477821779_3DD5bHstDDmGfM8Lo5qkmEGxPxDboRK4R8ox4npsvzFScWZAnFuSGC61xapaBUpEi16EQ4cZ56VtSbrsG7mnZXoG_37_1796483275",
+     "type": "trade",
+     "attributes": {"pool_address": "6QBZTrQjWFe5o57yVivdHbjizXoWRV4pw5nZ9iCSgBby", "pool_dex": "pumpswap",
+       "block_number": 477821779, "block_timestamp": "2026-12-05T15:07:48Z",
+       "tx_hash": "3DD5bHstDDmGfM8Lo5qkmEGxPxDboRK4R8ox4npsvzFScWZAnFuSGC61xapaBUpEi16EQ4cZ56VtSbrsG7mnZXoG",
+       "tx_from_address": "3EKX2bfqj6hKNeM4yMxEDMZB4vGB9RmQcdovgQZb7GGQ", "kind": "sell",
+       "from_token_address": "4nudep46jxo3zfFX17dtVGDSrw2PGGHuVioxXLbypump", "to_token_address": "So11111111111111111111111111111111111111112",
+       "from_token_amount": "1000000", "to_token_amount": "2.5", "volume_in_usd": "500", "is_anomalous": false}}
+  ],
+  "meta": {"next_cursor": null}
+}

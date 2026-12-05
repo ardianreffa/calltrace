@@ -1,0 +1,14 @@
+{
+  "_note": "Illustrative fixture shaped like /onchain/search/pools. Values are made up for tests.",
+  "data": [
+    {"id": "solana_PoolSmall111111111111111111111111111111", "type": "pool",
+     "attributes": {"address": "PoolSmall111111111111111111111111111111", "name": "WIF / SOL", "base_token_price_usd": "1.80", "reserve_in_usd": "120000", "pool_created_at": "2024-01-02T00:00:00Z"},
+     "relationships": {"base_token": {"data": {"id": "solana_EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", "type": "token"}}, "dex": {"data": {"id": "raydium", "type": "dex"}}}},
+    {"id": "solana_PoolDeep1111111111111111111111111111111", "type": "pool",
+     "attributes": {"address": "PoolDeep1111111111111111111111111111111", "name": "WIF / SOL", "base_token_price_usd": "1.81", "reserve_in_usd": "9500000", "pool_created_at": "2023-11-20T00:00:00Z"},
+     "relationships": {"base_token": {"data": {"id": "solana_EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", "type": "token"}}, "dex": {"data": {"id": "orca", "type": "dex"}}}},
+    {"id": "solana_PoolFake1111111111111111111111111111111", "type": "pool",
+     "attributes": {"address": "PoolFake1111111111111111111111111111111", "name": "WIF2 / SOL", "base_token_price_usd": "0.0001", "reserve_in_usd": "99000000", "pool_created_at": "2026-12-01T00:00:00Z"},
+     "relationships": {"base_token": {"data": {"id": "solana_FakeWif2Mint111111111111111111111111111", "type": "token"}}, "dex": {"data": {"id": "pumpswap", "type": "dex"}}}}
+  ]
+}

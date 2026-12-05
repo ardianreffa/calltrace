@@ -1,0 +1,9 @@
+{
+  "_note": "Trimmed from a real /onchain/wallets/{address}/pnl?networks=solana response (5 Dec 2026).",
+  "data": {"id": "3YMbrRuXp8JMxYJMDcmHBwc8qeAsH2wJC4D7RFx7SWVW", "type": "wallet_pnl",
+    "attributes": {"wallet_address": "3YMbrRuXp8JMxYJMDcmHBwc8qeAsH2wJC4D7RFx7SWVW",
+      "total_realized_pnl_usd": "419.7077706854112", "total_unrealized_pnl_usd": "-85.23129410309697", "total_tokens": 24,
+      "networks": [{"network": "solana", "realized_pnl_usd": "419.7077706854112", "unrealized_pnl_usd": "-85.23129410309697", "tokens": 24}],
+      "token_stats": [{"network": "solana", "address": "susdabGDNbhrnCa6ncrYo81u4s9GM8ecK2UwMyZiq4X", "name": "Solayer USD", "symbol": "sUSD",
+        "realized_pnl_usd": "388.320399002968", "unrealized_pnl_usd": null, "total_buy_count": 0, "total_sell_count": 1}]}}
+}
