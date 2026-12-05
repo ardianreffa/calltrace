@@ -2,17 +2,47 @@
 
 See who called a Solana token first, who called the top, and who is exit liquidity, right on the X timeline.
 
-Built for **Long Tail: A Solana Hackathon** (CoinGecko API x Superteam). Data by CoinGecko API.
+Built for **Long Tail: A Solana Hackathon** (CoinGecko API x Superteam). **Data by CoinGecko API.**
 
-> Work in progress. Setup, env and usage docs will land here as the build progresses.
+> Work in progress (day 1 scaffold).
+
+## How it works
+
+- **Chrome extension (MV3)** reads cashtags and Solana contract addresses in tweets already on screen (no X API) and shows a hover card.
+- **Backend (Hono, Vercel)** holds the CoinGecko key, caches responses and resolves tickers: contract address first, else the deepest-liquidity Solana pool whose symbol matches.
+- **Supabase** stores calls and public KOL wallets (`supabase/migrations`).
+- **Solana** memo transactions record calls on-chain (coming next).
+
+### CoinGecko endpoints used
+
+| Need | Endpoint |
+| --- | --- |
+| Ticker to pool | `/onchain/search/pools` |
+| Token pools, pool age | `/onchain/networks/solana/tokens/{address}/pools` |
+| Price at tweet time (planned) | `/onchain/networks/solana/pools/{pool}/ohlcv/{timeframe}` |
+| Wallet trades for front-run check (planned) | `/onchain/networks/solana/wallets/{address}/trades` |
+| Wallet PnL (planned) | `/onchain/wallets/{address}/pnl` |
+
+## Run locally
+
+Requires Node 20+.
+
+```bash
+npm install
+cp .env.example apps/backend/.env   # fill in CG_KEY
+npm run dev:backend                 # http://localhost:8787/health
+npm run build:extension             # builds apps/extension/dist
+```
+
+Load `apps/extension/dist` in Chrome: `chrome://extensions` → Developer mode → Load unpacked.
+
+Tests: `npm test` (runs against recorded fixtures, no API key needed).
 
 ## Proof of priority
 
 The concept in [`CONCEPT.md`](CONCEPT.md) was timestamped on Solana devnet on 2026-12-05.
 
 - SHA-256 of `CONCEPT.md`: `682bb4aee6776e5f6b33205a174bf6c560a6726ab84fc83cd925f301fed888d7`
-- Memo: `calltrace:concept:v1|sha256:682bb4ae…fed888d7|2026-12-05`
 - Tx: [2w1sUKkw…gjY8A5gNhTXY](https://explorer.solana.com/tx/2w1sUKkwxFbLP2rYuB5PWuBAmabyNPBCtkbqLqMK7FEZR8hwY1SYcyaQ1MMQhVrc539pTWTML4xBgjY8A5gNhTXY?cluster=devnet)
 
-Verify: `shasum -a 256 CONCEPT.md` (or `sha256sum CONCEPT.md`) and compare it with the memo in the tx.
-`timestamp.mjs` is the script that wrote it.
+Verify with `shasum -a 256 CONCEPT.md` and compare with the memo. `timestamp.mjs` wrote it.
