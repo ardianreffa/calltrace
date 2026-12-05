@@ -59,12 +59,16 @@ function escapeHtml(s: string) {
 // holds a <time datetime>. The nearest one is this tweet's own header, not a neighbour's.
 function tweetTime(el: Element): number | undefined {
   let node: Element | null = el.closest('article, [data-testid="tweet"]') ?? el.parentElement;
-  for (let depth = 0; node && depth < 25; depth++, node = node.parentElement) {
+  for (let depth = 0; node && depth < 15; depth++, node = node.parentElement) {
+    // Never search the whole page or timeline: that would pick up another tweet's time.
+    if (node === document.body || node.matches('main, [aria-label^="Timeline"], [data-testid="primaryColumn"]')) break;
     const iso = node.querySelector("time[datetime]")?.getAttribute("datetime");
     if (iso) {
       const ms = Date.parse(iso);
       return Number.isFinite(ms) ? Math.floor(ms / 1000) : undefined;
     }
+    // A timeline cell is one tweet: stop after it.
+    if (node.matches('[data-testid="cellInnerDiv"]')) break;
   }
   return undefined;
 }
