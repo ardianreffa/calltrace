@@ -8,12 +8,19 @@ import { storeFromEnv, type CallStore } from "./store.js";
 import { checkFrontRun, type FrontRunCheck } from "./frontrun.js";
 import { HANDLE, TWEET_ID, buildTimeline, parseSignals, snowflakeToUnix, type Timeline } from "./timeline.js";
 
+const MAX_SIGHTINGS = 25;
+// A cashtag ($WIF) or a Solana address.
+const SIGHT_QUERY = /^(\$[A-Za-z][A-Za-z0-9_]{0,14}|[1-9A-HJ-NP-Za-km-z]{32,44})$/;
+
 export function createApp(makeClient: () => CoinGecko = () => new CoinGecko(), store: CallStore = storeFromEnv()) {
   const app = new Hono();
   const resolveCache = new TtlCache<Resolution | null>(60_000);
   const sinceCache = new TtlCache<SinceTweet | null>(60_000);
   const logoCache = new TtlCache<string | null>(3_600_000);
   const frontRunCache = new TtlCache<FrontRunCheck>(300_000);
+  // Passive sightings resolve many cashtags; keep their answers longer to spare the API.
+  const sightResolveCache = new TtlCache<Resolution | null>(15 * 60_000);
+  const sighted = new Set<string>(); // tweet:query pairs already handled by this process
   let client: CoinGecko | undefined;
   const cg = () => (client ??= makeClient());
 
@@ -86,6 +93,23 @@ export function createApp(makeClient: () => CoinGecko = () => new CoinGecko(), s
         });
       }
       const calls = await store.callsForToken(result.pool.tokenAddress, 200);
+      // Passive sightings are stored without a price; fill a few of the earliest on demand.
+      let fills = 0;
+      for (const call of calls) {
+        if (fills >= 3) break;
+        if (call.priceAtTweet !== null || !call.poolAddress) continue;
+        fills++;
+        try {
+          const ts = Math.floor(Date.parse(call.tweetedAt) / 1000);
+          const st = await sinceCache.wrap(`since:${call.poolAddress}:${Math.floor(ts / 60)}`, () => sinceTweet(cg(), call.poolAddress!, ts, result.pool.priceUsd));
+          if (st) {
+            call.priceAtTweet = st.priceAtTweet;
+            await store.setPrice(call.tweetId, call.tokenAddress, st.priceAtTweet);
+          }
+        } catch (err) {
+          console.warn(`[calltrace] price fill for ${call.tweetId} failed:`, err instanceof Error ? err.message : err);
+        }
+      }
       console.info(`[calltrace] ${validTweet ? `recorded @${handle}/${tweetId}` : "no tweet to record"}; ${calls.length} call(s) for ${result.pool.tokenAddress} in ${store.kind}`);
       timeline = buildTimeline(calls, result.pool.poolCreatedAt, result.pool.priceUsd, validTweet ? tweetId : undefined);
     } catch (err) {
@@ -111,6 +135,48 @@ export function createApp(makeClient: () => CoinGecko = () => new CoinGecko(), s
     // Why a call was not recorded, so the card can say so instead of hiding the section.
     const recordSkipped = validTweet ? null : tweetId || handle ? "invalid tweet id or handle" : "no tweet link sent";
     return c.json({ ...result, ambiguous, sinceTweet: since, sinceTweetError, imageUrl, coingeckoUrl, timeline, timelineError, recordSkipped, frontRun, frontRunError, attribution: ATTRIBUTION });
+  });
+
+  // POST /sightings {items:[{tweet, handle, qs:["$WIF"|mint], signals:{reply,tags,views,th}}]}
+  // Cashtag tweets the extension saw in the feed or on a profile, recorded without a hover.
+  // Only confident resolutions are stored, so a sighting never attributes a call to a copycat.
+  app.post("/sightings", async (c) => {
+    const body = await c.req.json().catch(() => null);
+    if (!body || !Array.isArray(body.items)) return c.json({ error: "expected {items: [...]}" }, 400);
+    let recorded = 0;
+    let skipped = 0;
+    for (const item of body.items.slice(0, MAX_SIGHTINGS)) {
+      const tweetId = String(item?.tweet ?? "");
+      const handle = String(item?.handle ?? "").replace(/^@/, "");
+      const qs: string[] = Array.isArray(item?.qs) ? item.qs.filter((q: unknown) => typeof q === "string" && SIGHT_QUERY.test(q)).slice(0, 3) : [];
+      if (!TWEET_ID.test(tweetId) || !HANDLE.test(handle) || qs.length === 0) { skipped++; continue; }
+      const sg = item.signals ?? {};
+      const signals = parseSignals((k) => {
+        const v = sg[{ reply: "reply", tags: "tags", views: "views", th: "th" }[k] ?? ""];
+        return typeof v === "boolean" ? (v ? "1" : "0") : typeof v === "number" || typeof v === "string" ? String(v) : undefined;
+      });
+      const t = snowflakeToUnix(tweetId)!;
+      for (const q of qs) {
+        const key = `${tweetId}:${q.toLowerCase()}`;
+        if (sighted.has(key)) { skipped++; continue; }
+        sighted.add(key);
+        if (sighted.size > 20_000) sighted.clear();
+        try {
+          const res = await sightResolveCache.wrap(`resolve:${q.toLowerCase()}`, () => resolveQuery(cg(), q));
+          if (!res || res.confidence !== "high") { skipped++; continue; }
+          await store.upsertCall({
+            tweetId, handle, tokenAddress: res.pool.tokenAddress, poolAddress: res.pool.poolAddress,
+            tweetedAt: new Date(t * 1000).toISOString(), priceAtTweet: null, source: "sighting", ...signals,
+          });
+          recorded++;
+        } catch (err) {
+          skipped++;
+          console.warn(`[calltrace] sighting ${tweetId} ${q} failed:`, err instanceof Error ? err.message : err);
+        }
+      }
+    }
+    if (recorded) console.info(`[calltrace] sightings: ${recorded} recorded, ${skipped} skipped`);
+    return c.json({ recorded, skipped });
   });
 
   app.onError((err, c) => {

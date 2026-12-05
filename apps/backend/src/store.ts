@@ -24,6 +24,8 @@ export interface CallStore {
   kolWallets(handle: string): Promise<KolWallet[]>;
   upsertCall(call: CallRecord): Promise<void>;
   callsForToken(tokenAddress: string, limit: number): Promise<CallRecord[]>;
+  // Fill in the price at tweet time for a call recorded without one (passive sightings).
+  setPrice(tweetId: string, tokenAddress: string, price: number): Promise<void>;
 }
 
 export class MemoryStore implements CallStore {
@@ -34,7 +36,12 @@ export class MemoryStore implements CallStore {
     return this.wallets.filter((w) => w.handle.toLowerCase() === handle.toLowerCase());
   }
   async upsertCall(call: CallRecord) {
-    if (!this.calls.has(call.tweetId)) this.calls.set(call.tweetId, { seenAt: new Date().toISOString(), ...call });
+    const key = `${call.tweetId}:${call.tokenAddress}`;
+    if (!this.calls.has(key)) this.calls.set(key, { seenAt: new Date().toISOString(), ...call });
+  }
+  async setPrice(tweetId: string, tokenAddress: string, price: number) {
+    const c = this.calls.get(`${tweetId}:${tokenAddress}`);
+    if (c && c.priceAtTweet === null) c.priceAtTweet = price;
   }
   async callsForToken(tokenAddress: string, limit: number) {
     return [...this.calls.values()]
@@ -58,6 +65,8 @@ export class SupabaseStore implements CallStore {
 
   // True once a request shows migration 0003 has not been run: fall back to the old columns.
   legacySchema = false;
+  // True once a request shows migration 0004 has not been run: one token per tweet.
+  singleTokenKey = false;
 
   private static missingColumn(status: number, body: string) {
     return (status === 400 || status === 404) && /42703|PGRST204|column/i.test(body);
@@ -76,7 +85,8 @@ export class SupabaseStore implements CallStore {
     if (!this.legacySchema) {
       Object.assign(row, { is_reply: c.isReply ?? null, cashtag_count: c.cashtagCount ?? null, views: c.views ?? null, text_hash: c.textHash ?? null });
     }
-    const res = await this.fetchImpl(`${this.url}/rest/v1/calls?on_conflict=tweet_id`, {
+    const conflict = this.singleTokenKey ? "tweet_id" : "tweet_id,token_address";
+    const res = await this.fetchImpl(`${this.url}/rest/v1/calls?on_conflict=${conflict}`, {
       method: "POST",
       // First sighting wins: a later sighting of the same tweet never rewrites it.
       headers: this.headers({ prefer: "resolution=ignore-duplicates,return=minimal" }),
@@ -89,8 +99,23 @@ export class SupabaseStore implements CallStore {
         this.legacySchema = true;
         return this.upsertCall(c);
       }
+      if (!this.singleTokenKey && /42P10/.test(body)) {
+        console.warn("[calltrace] calls is still keyed on tweet_id alone: run supabase/migrations/0004_multi_token.sql");
+        this.singleTokenKey = true;
+        return this.upsertCall(c);
+      }
       throw new Error(`supabase insert ${res.status}: ${body.slice(0, 160)}`);
     }
+  }
+
+  async setPrice(tweetId: string, tokenAddress: string, price: number) {
+    const q = new URLSearchParams({ tweet_id: `eq.${tweetId}`, token_address: `eq.${tokenAddress}`, price_at_tweet: "is.null" });
+    const res = await this.fetchImpl(`${this.url}/rest/v1/calls?${q}`, {
+      method: "PATCH",
+      headers: this.headers({ prefer: "return=minimal" }),
+      body: JSON.stringify({ price_at_tweet: price }),
+    });
+    if (!res.ok) throw new Error(`supabase update ${res.status}: ${(await res.text()).slice(0, 160)}`);
   }
 
   async kolWallets(handle: string): Promise<KolWallet[]> {

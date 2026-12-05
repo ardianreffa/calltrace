@@ -84,3 +84,7 @@ export interface FrontRunCheck {
   soldAfterUsd: number;
   evidence: TradeEvidence[];
 }
+
+// A cashtag tweet seen on the page (feed, search or profile), recorded without a hover.
+export interface SightingItem { tweet: string; handle: string; qs: string[]; signals: TweetSignals }
+export interface SightingsRequest { type: "sightings"; items: SightingItem[] }

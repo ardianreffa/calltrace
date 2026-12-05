@@ -3,7 +3,11 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 
 describe("content script", () => {
   beforeAll(async () => {
-    (globalThis as any).chrome = { runtime: { id: "test-extension", sendMessage: vi.fn(async () => ({ ok: false, error: "test" })) } };
+    (globalThis as any).chrome = {
+      runtime: { id: "test-extension", sendMessage: vi.fn(async () => ({ ok: false, error: "test" })) },
+      // Passive sighting off here; it has its own tests.
+      storage: { local: { get: async () => ({ sighting: false }) }, onChanged: { addListener: () => {} } },
+    };
     document.body.innerHTML = `
       <article><div data-testid="tweetText">aping <a href="/search?q=%24WIF&src=cashtag_click">$WIF</a> now</div></article>`;
     await import("../src/content");
@@ -232,6 +236,30 @@ describe("content script", () => {
     }
     expect(text).toMatch(/Pool age\s*\d\.\dy/);
     expect(text).not.toContain("after pool");
+  });
+
+  it("keeps the card of the pill hovered last when an earlier answer arrives late", async () => {
+    const send = (globalThis as any).chrome.runtime.sendMessage;
+    const answer = (sym: string, delay: number) => async () => {
+      await new Promise((r) => setTimeout(r, delay));
+      return { ok: true, pool: { poolAddress: "P", name: `${sym} / SOL`, dex: null, tokenAddress: "Mint1111111111111111111111111111111111111", priceUsd: 1, liquidityUsd: 1, poolCreatedAt: null },
+        confidence: "high", ambiguous: false, alternatives: [], attribution: "Data by CoinGecko API" };
+    };
+    send.mockImplementationOnce(answer("SLOWA", 150)).mockImplementationOnce(answer("FASTB", 10));
+    const a = document.createElement("article");
+    a.innerHTML = '<a href="/a/status/1996999999999999990"><time datetime="2025-12-05T17:47:57.000Z">1h</time></a><div lang="en"><a href="/x">$SLOWA</a></div>';
+    const b = document.createElement("article");
+    b.innerHTML = '<a href="/b/status/1996999999999999991"><time datetime="2025-12-05T17:47:57.000Z">1h</time></a><div lang="en"><a href="/x">$FASTB</a></div>';
+    document.body.append(a, b);
+    await new Promise((r) => setTimeout(r, 50));
+    a.querySelector<HTMLElement>('[data-calltrace="pill"]')!.dispatchEvent(new Event("mouseenter"));
+    await new Promise((r) => setTimeout(r, 20));
+    b.querySelector<HTMLElement>('[data-calltrace="pill"]')!.dispatchEvent(new Event("mouseenter"));
+    await new Promise((r) => setTimeout(r, 250));
+    const host = [...document.documentElement.children].find((x) => (x as HTMLElement).shadowRoot) as HTMLElement;
+    const text = host.shadowRoot!.querySelector(".card")!.textContent!;
+    expect(text).toContain("FASTB");
+    expect(text).not.toContain("SLOWA");
   });
 
   it("asks the background for the cashtag when the pill is hovered", () => {

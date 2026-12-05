@@ -1,5 +1,5 @@
 // Service worker: the only place that talks to the Calltrace backend.
-import type { ResolveRequest, ResolveResult } from "./types";
+import type { ResolveRequest, ResolveResult, SightingsRequest } from "./types";
 
 declare const __CALLTRACE_API__: string;
 
@@ -44,7 +44,18 @@ function resolveParams(msg: ResolveRequest): string {
   return p.toString();
 }
 
-chrome.runtime.onMessage.addListener((msg: ResolveRequest, _sender, reply: (r: ResolveResult) => void) => {
+chrome.runtime.onMessage.addListener((msg: ResolveRequest | SightingsRequest, _sender, reply: (r: any) => void) => {
+  if (msg?.type === "sightings") {
+    fetch(`${__CALLTRACE_API__}/sightings`, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ items: msg.items }),
+      signal: AbortSignal.timeout(30_000),
+    })
+      .then(async (res) => reply(res.ok ? { ok: true, ...(await res.json()) } : { ok: false, error: `HTTP ${res.status}` }))
+      .catch((e) => reply({ ok: false, error: String(e) }));
+    return true;
+  }
   if (msg?.type !== "resolve") return false;
   fetch(`${__CALLTRACE_API__}/resolve?${resolveParams(msg)}`, { signal: AbortSignal.timeout(9_000) })
     .then(async (res) => {

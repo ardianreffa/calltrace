@@ -53,7 +53,7 @@ describe("SupabaseStore", () => {
     const s = new SupabaseStore("https://x.supabase.co", "service-key", fetchImpl);
     await s.upsertCall(call("1", "a", "2026-12-05T10:00:00Z", 1.5));
     const rows = await s.callsForToken("TOKEN", 5);
-    expect(seen[0].url).toBe("https://x.supabase.co/rest/v1/calls?on_conflict=tweet_id");
+    expect(seen[0].url).toBe("https://x.supabase.co/rest/v1/calls?on_conflict=tweet_id,token_address");
     expect((seen[0].init?.headers as any).prefer).toContain("ignore-duplicates");
     expect((seen[0].init?.headers as any).authorization).toBe("Bearer service-key");
     expect(seen[1].url).toContain("token_address=eq.TOKEN");

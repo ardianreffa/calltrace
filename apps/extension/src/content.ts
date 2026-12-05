@@ -1,7 +1,7 @@
 // Content script on x.com: marks cashtags / contract addresses and shows a hover card.
 import { extractAddresses, extractCashtags } from "./extract";
 import { age, shortDate, usd } from "./format";
-import type { FrontRunCheck, ResolveResult, SinceTweet, Timeline, TimelineEntry, TweetSignals } from "./types";
+import type { FrontRunCheck, ResolveResult, SightingItem, SinceTweet, Timeline, TimelineEntry, TweetSignals } from "./types";
 
 const ATTRIBUTION = "Data by CoinGecko API";
 
@@ -18,7 +18,11 @@ shadow.innerHTML = `<style>
 document.documentElement.appendChild(host);
 const card = shadow.querySelector(".card") as HTMLDivElement;
 
-const resolved = new Map<string, Promise<ResolveResult>>();
+// Answers are kept for a minute only: the first-caller list grows as more tweets are seen,
+// so an old cached answer would disagree with a fresh one for the next tweet.
+const RESOLVE_TTL_MS = 60_000;
+const resolved = new Map<string, { at: number; p: Promise<ResolveResult> }>();
+let cardRequest = 0; // id of the newest card request; older answers are dropped
 const TIMEOUT_MS = 10_000;
 
 // Never hangs: a missing service worker, an invalidated extension context (extension reloaded
@@ -31,7 +35,7 @@ function resolve(q: string, meta: TweetMeta, signals: TweetSignals = {}): Promis
   }
   const key = `${q}|${meta.tweetId ?? meta.t ?? ""}`;
   const hit = resolved.get(key);
-  if (hit) return hit;
+  if (hit && Date.now() - hit.at < RESOLVE_TTL_MS) return hit.p;
   const attempt = new Promise<ResolveResult>((done) => {
     const timer = setTimeout(() => done({ ok: false, error: "timeout: backend did not answer in 10s" }), TIMEOUT_MS);
     try {
@@ -45,7 +49,7 @@ function resolve(q: string, meta: TweetMeta, signals: TweetSignals = {}): Promis
       done({ ok: false, error: `${String(e)} (reload this tab)` });
     }
   });
-  resolved.set(key, attempt);
+  resolved.set(key, { at: Date.now(), p: attempt });
   attempt.then((r) => { if (!r.ok) resolved.delete(key); });
   return attempt;
 }
@@ -149,10 +153,12 @@ async function showCard(q: string, anchor: Element) {
   card.style.top = `${Math.max(8, Math.min(r.top - 8, innerHeight - 220))}px`;
   card.innerHTML = `<div class="muted">Loading ${escapeHtml(q)}…</div><div class="attr">${ATTRIBUTION}</div>`;
   card.classList.add("open");
+  const req = ++cardRequest;
   const meta = tweetMeta(anchor);
   const t = meta.t;
   const res = await resolve(q, meta, meta.tweetId ? await tweetSignals(anchor) : {});
-  if (!card.classList.contains("open")) return;
+  // A slower answer for a pill hovered earlier must not replace the card of the current one.
+  if (req !== cardRequest || !card.classList.contains("open")) return;
   if (!res.ok) {
     const msg = res.error === "not found" ? `No Solana pool found for ${escapeHtml(q)}` : `Could not load ${escapeHtml(q)}: ${escapeHtml(res.error)}`;
     card.innerHTML = `<div class="muted">${msg}</div><div class="attr">${ATTRIBUTION}</div>`;
@@ -265,7 +271,7 @@ function timelineRows(tl: Timeline | null, error: string | null, skipped: string
   const credibleTotal = tl.credibleTotal ?? tl.total;
   const thisRank = tl.credible ? tl.thisCredibleRank ?? null : tl.thisRank;
   const flagsOf = (e: TimelineEntry) => (e.flags?.length ? ` <span class="muted">(filtered: ${escapeHtml(e.flags.join(", "))})</span>` : "");
-  const note = `<div class="note">From tweets seen by Calltrace users. Not counted: replies, 4+ cashtags, copy-paste text, low views.</div>`;
+  const note = `<div class="note">From tweets seen by Calltrace users so far: older tweets found later move up. Not counted: replies, 4+ cashtags, copy-paste text, low views.</div>`;
   const notCounted = tl.thisFlags?.length ? `<div class="warn">This tweet is not counted: ${escapeHtml(tl.thisFlags.join(", "))}</div>` : "";
   const rawFirst = tl.first[0];
   const firstMention = rawFirst && rawFirst.flags?.length && rawFirst.tweetId !== credible[0]?.tweetId
@@ -348,7 +354,57 @@ const CASHTAG_TEXT = /^\$[A-Za-z][A-Za-z0-9_]{0,14}$/;
 // Tweet text containers. X has used data-testid="tweetText"; div[lang] inside an article is a fallback.
 const TEXT_SELECTOR = '[data-testid="tweetText"], article div[lang]';
 
-const stats = { scans: 0, textBlocks: 0, cashtagPills: 0, caPills: 0 };
+const stats = { scans: 0, textBlocks: 0, cashtagPills: 0, caPills: 0, sightingsQueued: 0, sightingsSent: 0, sightingsRecorded: 0 };
+
+// Passive sighting: every cashtag tweet that scrolls past (feed, search, profile) is sent in
+// batches, so the first-caller history grows without anyone hovering. Only public data is sent:
+// tweet id, handle, the cashtags or address, and the spam signals. Can be turned off in the popup.
+const SIGHT_FLUSH_MS = 2500;
+const SIGHT_BATCH = 20;
+const sightSeen = new Set<string>();
+const sightQueue: SightingItem[] = [];
+let sightTimer: ReturnType<typeof setTimeout> | undefined;
+let sightingOn = true;
+try {
+  chrome.storage?.local?.get({ sighting: true }).then((v: { sighting?: boolean }) => { sightingOn = v.sighting !== false; }).catch(() => {});
+  chrome.storage?.onChanged?.addListener((changes: Record<string, { newValue?: unknown }>) => {
+    if ("sighting" in changes) sightingOn = changes.sighting.newValue !== false;
+  });
+} catch { /* storage unavailable: keep the default */ }
+
+function flushSightings() {
+  sightTimer = undefined;
+  const items = sightQueue.splice(0, SIGHT_BATCH);
+  if (!items.length || !globalThis.chrome?.runtime?.id) return;
+  stats.sightingsSent += items.length;
+  try {
+    chrome.runtime.sendMessage({ type: "sightings", items })
+      .then((r: { ok?: boolean; recorded?: number } | undefined) => { if (r?.ok) stats.sightingsRecorded += r.recorded ?? 0; })
+      .catch(() => {});
+  } catch { /* extension reloaded under this tab */ }
+  if (sightQueue.length) sightTimer = setTimeout(flushSightings, SIGHT_FLUSH_MS);
+}
+
+function textWithoutPills(textEl: Element): string {
+  const clone = textEl.cloneNode(true) as Element;
+  clone.querySelectorAll("[data-calltrace]").forEach((n) => n.parentNode?.removeChild(n));
+  return clone.textContent ?? "";
+}
+
+async function queueSighting(textEl: HTMLElement) {
+  if (!sightingOn) return;
+  const meta = tweetMeta(textEl);
+  if (!meta.tweetId || !meta.handle || sightSeen.has(meta.tweetId)) return;
+  const text = textWithoutPills(textEl);
+  const tags = [...new Set(extractCashtags(text).map((t) => t.toUpperCase()))].map((t) => `$${t}`);
+  const qs = [...extractAddresses(text).slice(0, 1), ...tags].slice(0, 3);
+  if (!qs.length) return;
+  sightSeen.add(meta.tweetId);
+  sightQueue.push({ tweet: meta.tweetId, handle: meta.handle, qs, signals: await tweetSignals(textEl) });
+  stats.sightingsQueued++;
+  if (sightQueue.length >= SIGHT_BATCH) { clearTimeout(sightTimer); flushSightings(); }
+  else if (!sightTimer) sightTimer = setTimeout(flushSightings, SIGHT_FLUSH_MS);
+}
 
 // Idempotent: safe to run on every mutation. X re-renders tweet text often and can drop our
 // pills, so each pass re-adds any that are missing instead of remembering what was seen.
@@ -383,7 +439,7 @@ function scan() {
   stats.scans++;
   const blocks = document.querySelectorAll<HTMLElement>(TEXT_SELECTOR);
   stats.textBlocks = blocks.length;
-  blocks.forEach(scanTweetText);
+  blocks.forEach((b) => { scanTweetText(b); void queueSighting(b); });
 }
 
 // Read by the popup's "Diagnose this tab" (same isolated world as this content script).

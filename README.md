@@ -10,7 +10,7 @@ Built for **Long Tail: A Solana Hackathon** (CoinGecko API x Superteam). **Data 
 
 - **Chrome extension (MV3)** reads cashtags and Solana contract addresses in tweets already on screen (no X API) and shows a hover card.
 - **Backend (Hono, Vercel)** holds the CoinGecko key, caches responses and resolves tickers: contract address first, else the deepest-liquidity Solana pool whose symbol matches.
-- **Supabase** stores calls and public KOL wallets. Run `supabase/migrations/0001_init.sql` then `0002_grants.sql` and `0003_credibility.sql` in the SQL Editor.
+- **Supabase** stores calls and public KOL wallets. Run `supabase/migrations/0001_init.sql` then `0002_grants.sql` , `0003_credibility.sql` and `0004_multi_token.sql` in the SQL Editor.
 - **Solana** memo transactions record calls on-chain (coming next).
 
 ### CoinGecko endpoints used
@@ -46,3 +46,7 @@ The concept in [`CONCEPT.md`](CONCEPT.md) was timestamped on Solana devnet on 20
 - Tx: [2w1sUKkw…gjY8A5gNhTXY](https://explorer.solana.com/tx/2w1sUKkwxFbLP2rYuB5PWuBAmabyNPBCtkbqLqMK7FEZR8hwY1SYcyaQ1MMQhVrc539pTWTML4xBgjY8A5gNhTXY?cluster=devnet)
 
 Verify with `shasum -a 256 CONCEPT.md` and compare with the memo. `timestamp.mjs` wrote it.
+
+## Privacy
+
+With "Help build first-caller history" on (popup, on by default), the extension sends the tweet id, handle, $cashtags or contract address, and simple spam signals (reply or not, cashtag count, view count, a SHA-256 of the normalised text) of public cashtag tweets you scroll past. The tweet text itself is never sent or stored. Turn it off in the popup.

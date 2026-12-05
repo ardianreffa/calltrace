@@ -14,6 +14,11 @@ fetch(`${__CALLTRACE_API__}/health`)
 
 export {};
 
+// Passive sighting toggle (on by default), read live by the content script.
+const sightingBox = document.getElementById("sighting") as HTMLInputElement;
+chrome.storage.local.get({ sighting: true }).then((v) => { sightingBox.checked = v.sighting !== false; });
+sightingBox.addEventListener("change", () => { chrome.storage.local.set({ sighting: sightingBox.checked }); });
+
 // "Diagnose this tab": reports what the content script sees on the current page, so a screenshot
 // of the popup tells us whether the script runs and what X's cashtag markup looks like.
 async function diagnose() {
