@@ -18,6 +18,12 @@ await build({
   define: { __CALLTRACE_API__: JSON.stringify(api), __CALLTRACE_VERSION__: JSON.stringify(version), __CALLTRACE_DEBUG__: String(debug) },
 });
 
+// Content scripts run as classic scripts: a stray `export` makes Chrome reject the whole file.
+if (/^export\b/m.test(readFileSync("dist/content.js", "utf8"))) {
+  console.error("dist/content.js contains an export statement; content scripts cannot be modules.");
+  process.exit(1);
+}
+
 cpSync("public", "dist", { recursive: true });
 const manifest = JSON.parse(readFileSync("manifest.json", "utf8"));
 manifest.host_permissions = [...manifest.host_permissions, new URL(api).origin + "/*"];
