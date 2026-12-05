@@ -58,7 +58,7 @@ export class SupabaseStore implements CallStore {
         source: c.source,
       }),
     });
-    if (!res.ok) throw new Error(`supabase insert ${res.status}`);
+    if (!res.ok) throw new Error(`supabase insert ${res.status}: ${(await res.text()).slice(0, 160)}`);
   }
 
   async callsForToken(tokenAddress: string, limit: number) {
@@ -69,7 +69,7 @@ export class SupabaseStore implements CallStore {
       limit: String(limit),
     });
     const res = await this.fetchImpl(`${this.url}/rest/v1/calls?${q}`, { headers: this.headers() });
-    if (!res.ok) throw new Error(`supabase select ${res.status}`);
+    if (!res.ok) throw new Error(`supabase select ${res.status}: ${(await res.text()).slice(0, 160)}`);
     const rows = (await res.json()) as any[];
     return rows.map((r) => ({
       tweetId: r.tweet_id,

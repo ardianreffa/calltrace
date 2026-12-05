@@ -131,7 +131,7 @@ async function showCard(q: string, anchor: Element) {
       <span class="muted">Pool age</span><span>${age(p.poolCreatedAt)}</span>
     </div>
     ${sinceRows(res.sinceTweet ?? null, res.sinceTweetError ?? (t === undefined ? "tweet time not found on the page" : null))}
-    ${timelineRows(res.timeline ?? null)}
+    ${timelineRows(res.timeline ?? null, res.timelineError ?? null, res.recordSkipped ?? null)}
     ${res.ambiguous ? `<div class="warn">Unverified match. Other tokens use this ticker: ${res.alternatives.map((a) => escapeHtml(a.name)).join(", ") || "none listed"}</div>` : ""}
     <div class="foot">
       ${res.coingeckoUrl ? `<a href="${escapeHtml(res.coingeckoUrl)}" target="_blank" rel="noopener">View on CoinGecko</a>` : "<span></span>"}
@@ -193,8 +193,17 @@ function after(mins: number | null): string {
 }
 
 // "Who called it first": the earliest recorded calls, with where this tweet sits in the line.
-function timelineRows(tl: Timeline | null): string {
-  if (!tl || tl.total === 0) return "";
+function timelineRows(tl: Timeline | null, error: string | null, skipped: string | null): string {
+  // Always say something: an error, nothing recorded yet, or only this call.
+  const box = (inner: string) => `<div class="since"><div class="sect">First callers</div>${inner}</div>`;
+  if (!tl) return box(`<div class="muted">Unavailable (${escapeHtml(error ?? "no data")})</div>`);
+  if (tl.total === 0) {
+    return box(`<div class="muted">No calls recorded yet${skipped ? ` (this tweet was not recorded: ${escapeHtml(skipped)})` : ""}</div>`);
+  }
+  if (tl.total === 1 && tl.thisRank === 1) {
+    return box(`<div class="call mine"><span class="rank">#1</span> This tweet is the first call Calltrace has seen for this token</div>
+      <div class="note">From tweets seen by Calltrace users</div>`);
+  }
   const rows = tl.first.slice(0, 3).map((e) => {
     const mine = tl.thisRank === e.rank ? " mine" : "";
     const now = e.changeSinceCallPct === null ? "" : ` · <span class="${e.changeSinceCallPct >= 0 ? "up" : "down"}">${pct(e.changeSinceCallPct)}</span>`;

@@ -119,6 +119,7 @@ describe("content script", () => {
     const cardEl = host.shadowRoot!.querySelector(".card")!;
     expect(cardEl.textContent).toContain("Since this tweet: unavailable (CoinGecko 429 on price history)");
     expect(cardEl.querySelector(".logo.fallback")?.textContent).toBe("W");
+    expect(cardEl.textContent).toContain("First callersUnavailable (no data)");
   });
 
   it("finds the tweet time even when the tweet is not wrapped in <article>", async () => {

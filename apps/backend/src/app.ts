@@ -88,7 +88,9 @@ export function createApp(makeClient: () => CoinGecko = () => new CoinGecko(), s
       console.error("[calltrace] timeline failed:", timelineError);
     }
 
-    return c.json({ ...result, ambiguous, sinceTweet: since, sinceTweetError, imageUrl, coingeckoUrl, timeline, timelineError, attribution: ATTRIBUTION });
+    // Why a call was not recorded, so the card can say so instead of hiding the section.
+    const recordSkipped = validTweet ? null : tweetId || handle ? "invalid tweet id or handle" : "no tweet link sent";
+    return c.json({ ...result, ambiguous, sinceTweet: since, sinceTweetError, imageUrl, coingeckoUrl, timeline, timelineError, recordSkipped, attribution: ATTRIBUTION });
   });
 
   app.onError((err, c) => {

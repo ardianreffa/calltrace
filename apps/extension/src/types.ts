@@ -23,6 +23,7 @@ export interface Resolved {
   imageUrl?: string | null;
   timeline?: Timeline | null;
   timelineError?: string | null;
+  recordSkipped?: string | null;
   coinId?: string;
   coingeckoUrl?: string;
   attribution: string;
