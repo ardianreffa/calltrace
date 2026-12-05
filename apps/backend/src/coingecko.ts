@@ -8,7 +8,7 @@ export const ATTRIBUTION = "Data by CoinGecko API";
 type Fetch = typeof fetch;
 
 export class CoinGeckoError extends Error {
-  constructor(message: string, readonly status?: number) {
+  constructor(message: string, readonly status?: number, readonly code: "missing_key" | "upstream" = "upstream") {
     super(message);
   }
 }
@@ -27,8 +27,8 @@ export class CoinGecko {
   private readonly fetchImpl: Fetch;
 
   constructor(opts: CoinGeckoOptions = {}) {
-    const key = opts.apiKey ?? process.env.CG_KEY;
-    if (!key) throw new CoinGeckoError("CG_KEY is not set");
+    const key = (opts.apiKey ?? process.env.CG_KEY ?? "").trim();
+    if (!key) throw new CoinGeckoError("CG_KEY is not set or empty", undefined, "missing_key");
     this.apiKey = key;
     this.baseUrl = opts.baseUrl ?? CG_BASE_URL;
     this.fetchImpl = opts.fetch ?? fetch;
@@ -40,7 +40,12 @@ export class CoinGecko {
     const res = await this.fetchImpl(url, {
       headers: { "x-cg-pro-api-key": this.apiKey, accept: "application/json" },
     });
-    if (!res.ok) throw new CoinGeckoError(`CoinGecko ${res.status} on ${path}`, res.status);
+    if (!res.ok) {
+      // Log status and path only: the URL carries no key, and headers are never logged.
+      const body = (await res.text()).slice(0, 200);
+      console.error(`[coingecko] ${res.status} ${path} ${body}`);
+      throw new CoinGeckoError(`CoinGecko ${res.status} on ${path}`, res.status);
+    }
     return (await res.json()) as T;
   }
 

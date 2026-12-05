@@ -32,3 +32,14 @@ describe("GET /resolve", () => {
     expect((await createApp(() => client).request("/resolve")).status).toBe(400);
   });
 });
+
+describe("missing key", () => {
+  it("says the server is misconfigured instead of a vague upstream error", async () => {
+    const saved = process.env.CG_KEY;
+    process.env.CG_KEY = "   ";
+    const res = await createApp().request("/resolve?q=$WIF");
+    process.env.CG_KEY = saved;
+    expect(res.status).toBe(500);
+    expect((await res.json()).error).toContain("CG_KEY");
+  });
+});
