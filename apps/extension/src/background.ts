@@ -3,12 +3,39 @@ import type { ResolveRequest, ResolveResult } from "./types";
 
 declare const __CALLTRACE_API__: string;
 
+const logoCache = new Map<string, string | null>();
+
+// x.com's Content Security Policy can block images from other hosts inside the page, so the
+// logo is fetched here and handed to the card as a data: URL. Failure just means no logo.
+async function logoDataUrl(url: string): Promise<string | null> {
+  if (logoCache.has(url)) return logoCache.get(url)!;
+  let out: string | null = null;
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(4_000) });
+    const type = res.headers.get("content-type") ?? "";
+    if (res.ok && type.startsWith("image/")) {
+      const bytes = new Uint8Array(await res.arrayBuffer());
+      if (bytes.length < 200_000) {
+        let bin = "";
+        for (const b of bytes) bin += String.fromCharCode(b);
+        out = `data:${type};base64,${btoa(bin)}`;
+      }
+    }
+  } catch {
+    out = null;
+  }
+  logoCache.set(url, out);
+  return out;
+}
+
 chrome.runtime.onMessage.addListener((msg: ResolveRequest, _sender, reply: (r: ResolveResult) => void) => {
   if (msg?.type !== "resolve") return false;
   fetch(`${__CALLTRACE_API__}/resolve?q=${encodeURIComponent(msg.q)}${msg.t ? `&t=${msg.t}` : ""}`, { signal: AbortSignal.timeout(9_000) })
     .then(async (res) => {
       const body = await res.json();
-      reply(res.ok ? { ok: true, ...body } : { ok: false, error: body.error ?? `HTTP ${res.status}` });
+      if (!res.ok) return reply({ ok: false, error: body.error ?? `HTTP ${res.status}` });
+      const imageUrl = body.imageUrl ? await logoDataUrl(body.imageUrl) : null;
+      reply({ ok: true, ...body, imageUrl });
     })
     .catch((e) => reply({ ok: false, error: `backend unreachable at ${__CALLTRACE_API__}: ${String(e)}` }));
   return true; // keep the channel open for the async reply

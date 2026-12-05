@@ -49,7 +49,7 @@ export async function sinceTweet(
   const atRes = await cg.poolOhlcv(pool, r.timeframe, { aggregate: r.aggregate, beforeTimestamp: tweetSec + r.stepSec, limit: 3 });
   const atList: Candle[] = atRes?.data?.attributes?.ohlcv_list ?? [];
   const c = candleAt(atList, tweetSec);
-  if (!c) return null;
+  if (!c) throw new Error(`no ${r.timeframe} candle at tweet time (got ${atList.length} candles)`);
   // Open of the tweet's candle is the closest price we have to "at the moment of the tweet".
   const priceAtTweet = c[1];
 

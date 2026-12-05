@@ -101,6 +101,26 @@ describe("content script", () => {
     }
   });
 
+  it("explains a missing since-tweet section and falls back to an initial when there is no logo", async () => {
+    const send = (globalThis as any).chrome.runtime.sendMessage;
+    send.mockImplementationOnce(async () => ({
+      ok: true,
+      pool: { poolAddress: "P", name: "$WIF / SOL", dex: null, tokenAddress: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", priceUsd: 1, liquidityUsd: 1, poolCreatedAt: null },
+      confidence: "high", ambiguous: false, alternatives: [], sinceTweet: null, sinceTweetError: "CoinGecko 429 on price history",
+      imageUrl: null, attribution: "Data by CoinGecko API",
+    }));
+    const art = document.createElement("article");
+    art.innerHTML = '<time datetime="2026-12-05T10:02:00.000Z"></time><div lang="en"><a href="/x">$NOLOGO</a></div>';
+    document.body.append(art);
+    await new Promise((r) => setTimeout(r, 50));
+    art.querySelector<HTMLElement>('[data-calltrace="pill"]')!.dispatchEvent(new Event("mouseenter"));
+    await new Promise((r) => setTimeout(r, 50));
+    const host = [...document.documentElement.children].find((e) => (e as HTMLElement).shadowRoot) as HTMLElement;
+    const cardEl = host.shadowRoot!.querySelector(".card")!;
+    expect(cardEl.textContent).toContain("Since this tweet: unavailable (CoinGecko 429 on price history)");
+    expect(cardEl.querySelector(".logo.fallback")?.textContent).toBe("W");
+  });
+
   it("asks the background for the cashtag when the pill is hovered", () => {
     const p = document.querySelector('[data-calltrace="pill"]') as HTMLElement;
     p.dispatchEvent(new Event("mouseenter"));

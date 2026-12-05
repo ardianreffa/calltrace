@@ -9,6 +9,7 @@ export function createApp(makeClient: () => CoinGecko = () => new CoinGecko()) {
   const app = new Hono();
   const resolveCache = new TtlCache<Resolution | null>(60_000);
   const sinceCache = new TtlCache<SinceTweet | null>(60_000);
+  const logoCache = new TtlCache<string | null>(3_600_000);
   let client: CoinGecko | undefined;
   const cg = () => (client ??= makeClient());
 
@@ -31,20 +32,35 @@ export function createApp(makeClient: () => CoinGecko = () => new CoinGecko()) {
     // Optional t = tweet time (unix seconds): adds the price at the tweet and the change since.
     const t = Number(c.req.query("t"));
     let since: SinceTweet | null = null;
+    let sinceTweetError: string | null = null;
     if (Number.isFinite(t) && t > 0) {
       const pool = result.pool.poolAddress;
       try {
         since = await sinceCache.wrap(`since:${pool}:${Math.floor(t / 60)}`, () => sinceTweet(cg(), pool, Math.floor(t), result.pool.priceUsd));
+        if (!since) sinceTweetError = "tweet time is invalid or in the future";
       } catch (err) {
-        // History is a bonus: the card still works without it.
-        console.error("[calltrace] since-tweet lookup failed", err instanceof Error ? err.message : err);
+        // History is a bonus: the card still works without it, and says why it is missing.
+        sinceTweetError = err instanceof CoinGeckoError ? `CoinGecko ${err.status ?? "error"} on price history` : err instanceof Error ? err.message : "price history unavailable";
+        console.error("[calltrace] since-tweet lookup failed:", sinceTweetError);
       }
+    }
+
+    // Token logo for the card header (best effort, cached for an hour).
+    let imageUrl: string | null = null;
+    try {
+      imageUrl = await logoCache.wrap(`logo:${result.pool.tokenAddress}`, async () => {
+        const tok = await cg().token(result.pool.tokenAddress);
+        const url = tok?.data?.attributes?.image_url;
+        return typeof url === "string" && url.startsWith("https://") ? url : null;
+      });
+    } catch {
+      imageUrl = null;
     }
     // CoinGecko coin page when listed, otherwise the pool on GeckoTerminal (CoinGecko's on-chain site).
     const coingeckoUrl = result.coinId
       ? `https://www.coingecko.com/en/coins/${result.coinId}`
       : `https://www.geckoterminal.com/solana/pools/${result.pool.poolAddress}`;
-    return c.json({ ...result, ambiguous, sinceTweet: since, coingeckoUrl, attribution: ATTRIBUTION });
+    return c.json({ ...result, ambiguous, sinceTweet: since, sinceTweetError, imageUrl, coingeckoUrl, attribution: ATTRIBUTION });
   });
 
   app.onError((err, c) => {

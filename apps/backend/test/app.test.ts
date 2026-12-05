@@ -4,6 +4,8 @@ import { fakeClient, fixture } from "./helpers.js";
 
 const wifRoutes = () => ({
   "/onchain/search/pools": fixture("search_pools_wif"),
+  "/onchain/networks/solana/tokens/EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm/pools": fixture("token_pools_wif"),
+  "/onchain/networks/solana/tokens/EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm": { data: { attributes: { image_url: "https://assets.coingecko.com/coins/images/33566/small/wif.png" } } },
   "/onchain/networks/solana/tokens/": fixture("token_pools_wif"),
   "/search": fixture("search_coins_wif"),
   "/coins/wif-copycat-eth": { id: "wif-copycat-eth", platforms: { ethereum: "0xabc" } },
@@ -21,6 +23,7 @@ describe("GET /resolve", () => {
     expect(body.source).toBe("coingecko_listing");
     expect(body.confidence).toBe("high");
     expect(body.coingeckoUrl).toBe("https://www.coingecko.com/en/coins/dogwifcoin");
+    expect(body.imageUrl).toBe("https://assets.coingecko.com/coins/images/33566/small/wif.png");
     expect(body.pool).toMatchObject({ change24hPct: -19.47, volume24hUsd: 8400000, marketCapUsd: 109100000, fdvUsd: 109200000 });
     expect(body.ambiguous).toBe(false);
     expect(body.alternatives.map((p: any) => p.tokenAddress)).toContain("CaPnzdWpN7NJyEAZV2umZd1Pp5xfEbqMYxRwJaL7pump");

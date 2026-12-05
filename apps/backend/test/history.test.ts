@@ -61,5 +61,6 @@ describe("GET /resolve with t", () => {
     const body = await res.json();
     expect(body.pool.tokenAddress).toBe("EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm");
     expect(body.sinceTweet).toBeNull(); // no OHLCV route in this fake: history failed, card still works
+    expect(body.sinceTweetError).toBe("CoinGecko 404 on price history");
   });
 });

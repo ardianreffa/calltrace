@@ -13,7 +13,7 @@ shadow.innerHTML = `<style>
   .card{display:none;position:fixed;min-width:240px;max-width:300px;padding:12px;border-radius:12px;
     background:#0f1419;color:#e7e9ea;font:13px/1.4 system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.4);pointer-events:auto}
   .card.open{display:block} .name{font-weight:700;font-size:14px} .row{display:flex;justify-content:space-between;margin-top:4px}
-  .muted{color:#8b98a5} .head{display:flex;align-items:baseline;gap:8px} .name{font-weight:700;font-size:15px} .price{font-weight:600} .ca{margin-top:2px;font:12px ui-monospace,monospace;color:#8b98a5;cursor:pointer} .copy{color:#1d9bf0} .grid{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin-top:8px} .grid span:nth-child(even){text-align:right} .foot{display:flex;justify-content:space-between;align-items:center;margin-top:8px} .foot a{color:#1d9bf0;text-decoration:none;font-size:12px} .foot .attr{margin-top:0} .since{margin-top:8px;padding-top:6px;border-top:1px solid #2f3336} .up{color:#00ba7c} .down{color:#f4212e} .warn{margin-top:6px;color:#ffd166;font-size:12px} .attr{margin-top:8px;font-size:11px;color:#8b98a5}
+  .muted{color:#8b98a5} .head{display:flex;align-items:center;gap:8px} .logo{width:24px;height:24px;border-radius:50%;flex:none;object-fit:cover} .logo.fallback{display:inline-flex;align-items:center;justify-content:center;background:#1d9bf0;color:#fff;font-weight:700;font-size:12px} .name{font-weight:700;font-size:15px} .price{font-weight:600} .ca{margin-top:2px;font:12px ui-monospace,monospace;color:#8b98a5;cursor:pointer} .copy{color:#1d9bf0} .grid{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin-top:8px} .grid span:nth-child(even){text-align:right} .foot{display:flex;justify-content:space-between;align-items:center;margin-top:8px} .foot a{color:#1d9bf0;text-decoration:none;font-size:12px} .foot .attr{margin-top:0} .since{margin-top:8px;padding-top:6px;border-top:1px solid #2f3336} .up{color:#00ba7c} .down{color:#f4212e} .warn{margin-top:6px;color:#ffd166;font-size:12px} .attr{margin-top:8px;font-size:11px;color:#8b98a5}
 </style><div class="card"></div>`;
 document.documentElement.appendChild(host);
 const card = shadow.querySelector(".card") as HTMLDivElement;
@@ -85,6 +85,7 @@ async function showCard(q: string, anchor: Element) {
   const cap = p.marketCapUsd ? ["Market cap", p.marketCapUsd] : ["FDV", p.fdvUsd ?? null];
   card.innerHTML = `
     <div class="head">
+      ${logo(res.imageUrl ?? null, symbol)}
       <span class="name">${symbol}</span>
       <span class="price">${usd(p.priceUsd)}</span>
       ${ch === null ? "" : `<span class="${ch >= 0 ? "up" : "down"}">${pct(ch)} 24h</span>`}
@@ -96,12 +97,19 @@ async function showCard(q: string, anchor: Element) {
       <span class="muted">Volume 24h</span><span>${usd(p.volume24hUsd ?? null)}</span>
       <span class="muted">Pool age</span><span>${age(p.poolCreatedAt)}</span>
     </div>
-    ${sinceRows(res.sinceTweet ?? null)}
+    ${sinceRows(res.sinceTweet ?? null, res.sinceTweetError ?? null)}
     ${res.ambiguous ? `<div class="warn">Unverified match. Other tokens use this ticker: ${res.alternatives.map((a) => escapeHtml(a.name)).join(", ") || "none listed"}</div>` : ""}
     <div class="foot">
       ${res.coingeckoUrl ? `<a href="${escapeHtml(res.coingeckoUrl)}" target="_blank" rel="noopener">View on CoinGecko</a>` : "<span></span>"}
       <span class="attr">${ATTRIBUTION}</span>
     </div>`;
+  card.querySelector<HTMLImageElement>("img.logo")?.addEventListener("error", (e) => {
+    const img = e.currentTarget as HTMLImageElement;
+    const span = document.createElement("span");
+    span.className = "logo fallback";
+    span.textContent = img.dataset.initial ?? "?";
+    img.replaceWith(span);
+  });
   const caEl = card.querySelector<HTMLElement>(".ca");
   caEl?.addEventListener("click", async () => {
     try {
@@ -113,13 +121,24 @@ async function showCard(q: string, anchor: Element) {
   });
 }
 
+// Token logo from CoinGecko, or a circle with the first letter when there is none or it fails to load.
+function logo(url: string | null, symbol: string): string {
+  const initial = escapeHtml((symbol.replace(/^\$/, "")[0] ?? "?").toUpperCase());
+  const fallback = `<span class="logo fallback">${initial}</span>`;
+  if (!url || !(url.startsWith("https://") || url.startsWith("data:image/"))) return fallback;
+  return `<img class="logo" src="${escapeHtml(url)}" alt="" referrerpolicy="no-referrer" data-initial="${initial}">`;
+}
+
 function shortAddr(a: string) {
   return a.length > 12 ? `${a.slice(0, 4)}…${a.slice(-4)}` : a;
 }
 
 let hideTimer: number | undefined;
-function sinceRows(st: SinceTweet | null): string {
-  if (!st) return "";
+function sinceRows(st: SinceTweet | null, error: string | null): string {
+  if (!st) {
+    // Say why the "since this tweet" numbers are missing instead of silently hiding them.
+    return error ? `<div class="since"><div class="muted">Since this tweet: unavailable (${escapeHtml(error)})</div></div>` : "";
+  }
   const change = st.changePct === null ? "n/a" : pct(st.changePct);
   const color = st.changePct === null ? "" : st.changePct >= 0 ? "up" : "down";
   const fromPeak = st.peakSinceTweet && st.peakSinceTweet > 0 && st.changePct !== null

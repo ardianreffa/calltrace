@@ -19,6 +19,8 @@ export interface Resolved {
   ambiguous: boolean;
   alternatives: PoolSummary[];
   sinceTweet?: SinceTweet | null;
+  sinceTweetError?: string | null;
+  imageUrl?: string | null;
   coinId?: string;
   coingeckoUrl?: string;
   attribution: string;
