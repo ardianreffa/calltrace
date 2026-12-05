@@ -82,6 +82,7 @@ export function createApp(makeClient: () => CoinGecko = () => new CoinGecko(), s
         });
       }
       const calls = await store.callsForToken(result.pool.tokenAddress, 200);
+      console.info(`[calltrace] ${validTweet ? `recorded @${handle}/${tweetId}` : "no tweet to record"}; ${calls.length} call(s) for ${result.pool.tokenAddress} in ${store.kind}`);
       timeline = buildTimeline(calls, result.pool.poolCreatedAt, result.pool.priceUsd, validTweet ? tweetId : undefined);
     } catch (err) {
       timelineError = err instanceof Error ? err.message : "timeline unavailable";
