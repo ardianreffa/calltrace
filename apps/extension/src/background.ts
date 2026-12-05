@@ -7,7 +7,12 @@ const logoCache = new Map<string, string | null>();
 
 // x.com's Content Security Policy can block images from other hosts inside the page, so the
 // logo is fetched here and handed to the card as a data: URL. Failure just means no logo.
+// Only hosts listed in host_permissions can be fetched from here; anything else would be blocked
+// by CORS and logged as an error, so it falls back to the letter avatar instead.
+const LOGO_HOSTS = /^https:\/\/([a-z0-9-]+\.)*(coingecko\.com|geckoterminal\.com)\//i;
+
 async function logoDataUrl(url: string): Promise<string | null> {
+  if (!LOGO_HOSTS.test(url)) return null;
   if (logoCache.has(url)) return logoCache.get(url)!;
   let out: string | null = null;
   try {
