@@ -4,7 +4,6 @@ import { age, usd } from "./format";
 import type { ResolveResult } from "./types";
 
 const ATTRIBUTION = "Data by CoinGecko API";
-const seen = new WeakSet<Element>();
 
 // One shadow-DOM host so X's CSS cannot touch the card.
 const host = document.createElement("div");
@@ -75,26 +74,48 @@ function pill(q: string): HTMLElement {
   return el;
 }
 
+const isPill = (n: Element | null) => (n as HTMLElement | null)?.dataset?.calltrace === "pill";
+
+// Idempotent: safe to run on every mutation. X re-renders tweet text often and can drop our
+// pills, so each pass re-adds any that are missing instead of remembering what was seen.
 function scanTweetText(textEl: HTMLElement) {
-  if (seen.has(textEl)) return;
-  seen.add(textEl);
   // Cashtags are links like /search?q=%24WIF&src=cashtag_click.
   textEl.querySelectorAll<HTMLAnchorElement>('a[href*="cashtag"], a[href*="q=%24"]').forEach((a) => {
     const tag = extractCashtags(a.textContent ?? "")[0];
-    if (tag) a.after(pill(`$${tag}`));
+    if (tag && !isPill(a.nextElementSibling)) a.after(pill(`$${tag}`));
   });
-  // Contract addresses are plain text: add one pill at the end of the tweet text.
-  const ca = extractAddresses(textEl.textContent ?? "")[0];
-  if (ca) textEl.append(pill(ca));
+  // Contract addresses are plain text: one pill at the end of the tweet text.
+  if (!textEl.querySelector('[data-calltrace="pill"][data-kind="ca"]')) {
+    const ca = extractAddresses(textEl.textContent ?? "")[0];
+    if (ca) {
+      const el = pill(ca);
+      el.dataset.kind = "ca";
+      textEl.append(el);
+    }
+  }
 }
 
-function scan(root: Element | Document) {
-  if (root instanceof HTMLElement && root.matches('[data-testid="tweetText"]')) scanTweetText(root);
-  root.querySelectorAll<HTMLElement>('[data-testid="tweetText"]').forEach(scanTweetText);
+function scan() {
+  document.querySelectorAll<HTMLElement>('[data-testid="tweetText"]').forEach(scanTweetText);
 }
 
-console.debug("[Calltrace] content script loaded");
-scan(document);
-new MutationObserver((muts) => {
-  for (const m of muts) m.addedNodes.forEach((n) => n instanceof Element && scan(n));
+declare const __CALLTRACE_DEBUG__: boolean;
+declare const __CALLTRACE_VERSION__: string;
+console.info(`[Calltrace] content script v${__CALLTRACE_VERSION__} loaded on ${location.host}`);
+if (__CALLTRACE_DEBUG__) {
+  // Local builds only: a small corner marker so it is obvious the content script is running.
+  const mark = document.createElement("div");
+  mark.textContent = `Calltrace v${__CALLTRACE_VERSION__} on`;
+  mark.style.cssText =
+    "position:fixed;left:8px;bottom:8px;z-index:2147483647;padding:2px 8px;border-radius:999px;" +
+    "background:#1d9bf0;color:#fff;font:700 11px/18px system-ui,sans-serif;pointer-events:none;opacity:.85";
+  document.documentElement.appendChild(mark);
+}
+
+scan();
+let queued = false;
+new MutationObserver(() => {
+  if (queued) return;
+  queued = true;
+  requestAnimationFrame(() => { queued = false; scan(); });
 }).observe(document.body, { childList: true, subtree: true });

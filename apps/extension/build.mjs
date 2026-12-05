@@ -4,19 +4,22 @@ import { build } from "esbuild";
 import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 
 const api = process.env.CALLTRACE_API ?? "http://localhost:8787";
+const version = JSON.parse(readFileSync("manifest.json", "utf8")).version;
+// Debug marker on for local builds, off when building against a deployed backend.
+const debug = process.env.CALLTRACE_DEBUG ? process.env.CALLTRACE_DEBUG === "1" : api.includes("localhost");
 mkdirSync("dist", { recursive: true });
 
 await build({
-  entryPoints: { content: "src/content.ts", background: "src/background.ts" },
+  entryPoints: { content: "src/content.ts", background: "src/background.ts", popup: "src/popup.ts" },
   bundle: true,
   format: "esm",
   target: "chrome120",
   outdir: "dist",
-  define: { __CALLTRACE_API__: JSON.stringify(api) },
+  define: { __CALLTRACE_API__: JSON.stringify(api), __CALLTRACE_VERSION__: JSON.stringify(version), __CALLTRACE_DEBUG__: String(debug) },
 });
 
 cpSync("public", "dist", { recursive: true });
 const manifest = JSON.parse(readFileSync("manifest.json", "utf8"));
 manifest.host_permissions = [...manifest.host_permissions, new URL(api).origin + "/*"];
 writeFileSync("dist/manifest.json", JSON.stringify(manifest, null, 2));
-console.log(`Built dist/ against ${api}`);
+console.log(`Built Calltrace v${version} dist/ against ${api} (debug marker ${debug ? "on" : "off"})`);

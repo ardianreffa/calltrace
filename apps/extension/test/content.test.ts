@@ -19,8 +19,15 @@ describe("content script", () => {
     t.setAttribute("data-testid", "tweetText");
     t.textContent = "CA 4nudep46jxo3zfFX17dtVGDSrw2PGGHuVioxXLbypump";
     document.body.append(t);
-    await new Promise((r) => setTimeout(r, 0));
+    await new Promise((r) => setTimeout(r, 50));
     expect(t.querySelector('[data-calltrace="pill"]')).not.toBeNull();
+  });
+
+  it("re-adds a pill after X re-renders the tweet text", async () => {
+    const t = document.querySelector('[data-testid="tweetText"]')!;
+    t.innerHTML = 'still <a href="/search?q=%24WIF&src=cashtag_click">$WIF</a>';
+    await new Promise((r) => setTimeout(r, 50));
+    expect(t.querySelectorAll('[data-calltrace="pill"]').length).toBe(1);
   });
 
   it("asks the background for the cashtag when the pill is hovered", () => {
