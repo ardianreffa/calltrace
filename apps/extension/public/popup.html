@@ -1,12 +1,14 @@
 <!doctype html>
 <html>
   <head><meta charset="utf-8" /><title>Calltrace</title>
-    <style>body{font:13px system-ui,sans-serif;width:260px;margin:12px}small{color:#666}#status{font-weight:600}</style>
+    <style>body{font:13px system-ui,sans-serif;width:340px;margin:12px}small{color:#666}#status{font-weight:600}</style>
   </head>
   <body>
     <strong>Calltrace</strong> <small id="version"></small>
     <p id="status">Checking backend…</p>
     <p>On X, hover the blue <b>CT</b> pill next to a $cashtag or contract address.</p>
+    <button id="diagnose">Diagnose this tab</button>
+    <pre id="diag" style="white-space:pre-wrap;word-break:break-all;font-size:10px;max-height:300px;overflow:auto"></pre>
     <small>Data by CoinGecko API</small>
     <script src="popup.js" type="module"></script>
   </body>

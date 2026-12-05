@@ -78,11 +78,21 @@ const isPill = (n: Element | null) => (n as HTMLElement | null)?.dataset?.calltr
 
 // Idempotent: safe to run on every mutation. X re-renders tweet text often and can drop our
 // pills, so each pass re-adds any that are missing instead of remembering what was seen.
+const CASHTAG_TEXT = /^\$[A-Za-z][A-Za-z0-9_]{0,14}$/;
+// Tweet text containers. X has used data-testid="tweetText"; div[lang] inside an article is a fallback.
+const TEXT_SELECTOR = '[data-testid="tweetText"], article div[lang]';
+
+const stats = { scans: 0, textBlocks: 0, cashtagPills: 0, caPills: 0 };
+
+// Idempotent: safe to run on every mutation. X re-renders tweet text often and can drop our
+// pills, so each pass re-adds any that are missing instead of remembering what was seen.
 function scanTweetText(textEl: HTMLElement) {
-  // Cashtags are links like /search?q=%24WIF&src=cashtag_click.
-  textEl.querySelectorAll<HTMLAnchorElement>('a[href*="cashtag"], a[href*="q=%24"]').forEach((a) => {
-    const tag = extractCashtags(a.textContent ?? "")[0];
-    if (tag && !isPill(a.nextElementSibling)) a.after(pill(`$${tag}`));
+  // A cashtag is any link whose whole text is "$TICKER", whatever its href looks like.
+  textEl.querySelectorAll<HTMLAnchorElement>("a").forEach((a) => {
+    const text = (a.textContent ?? "").trim();
+    if (!CASHTAG_TEXT.test(text) || isPill(a.nextElementSibling)) return;
+    const tag = extractCashtags(text)[0];
+    if (tag) { a.after(pill(`$${tag}`)); stats.cashtagPills++; }
   });
   // Contract addresses are plain text: one pill at the end of the tweet text.
   if (!textEl.querySelector('[data-calltrace="pill"][data-kind="ca"]')) {
@@ -91,13 +101,20 @@ function scanTweetText(textEl: HTMLElement) {
       const el = pill(ca);
       el.dataset.kind = "ca";
       textEl.append(el);
+      stats.caPills++;
     }
   }
 }
 
 function scan() {
-  document.querySelectorAll<HTMLElement>('[data-testid="tweetText"]').forEach(scanTweetText);
+  stats.scans++;
+  const blocks = document.querySelectorAll<HTMLElement>(TEXT_SELECTOR);
+  stats.textBlocks = blocks.length;
+  blocks.forEach(scanTweetText);
 }
+
+// Read by the popup's "Diagnose this tab" (same isolated world as this content script).
+(globalThis as any).__calltrace = { version: () => __CALLTRACE_VERSION__, stats };
 
 declare const __CALLTRACE_DEBUG__: boolean;
 declare const __CALLTRACE_VERSION__: string;

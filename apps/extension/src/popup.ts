@@ -13,3 +13,36 @@ fetch(`${__CALLTRACE_API__}/health`)
   .catch(() => { statusEl.textContent = "Backend not reachable (is it running?)"; });
 
 export {};
+
+// "Diagnose this tab": reports what the content script sees on the current page, so a screenshot
+// of the popup tells us whether the script runs and what X's cashtag markup looks like.
+async function diagnose() {
+  const out = document.getElementById("diag")!;
+  out.textContent = "Checking…";
+  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+  if (!tab?.id) { out.textContent = "No active tab"; return; }
+  try {
+    const [res] = await chrome.scripting.executeScript({
+      target: { tabId: tab.id },
+      func: () => {
+        const ct = (globalThis as any).__calltrace;
+        const dollarLinks = [...document.querySelectorAll("a")].filter((a) => /^\$[A-Za-z]/.test((a.textContent ?? "").trim()));
+        const sample = dollarLinks[0];
+        return {
+          url: location.href.slice(0, 80),
+          contentScript: ct ? `v${ct.version()} running` : "NOT running on this tab",
+          stats: ct?.stats ?? null,
+          articles: document.querySelectorAll("article").length,
+          tweetText: document.querySelectorAll('[data-testid="tweetText"]').length,
+          dollarLinks: dollarLinks.length,
+          sampleLink: sample ? sample.outerHTML.slice(0, 300) : null,
+          sampleParent: sample?.parentElement ? sample.parentElement.outerHTML.slice(0, 200) : null,
+        };
+      },
+    });
+    out.textContent = JSON.stringify(res.result, null, 1);
+  } catch (e) {
+    out.textContent = `Cannot inspect this tab: ${String(e)}`;
+  }
+}
+document.getElementById("diagnose")!.addEventListener("click", diagnose);

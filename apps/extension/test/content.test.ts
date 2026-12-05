@@ -30,6 +30,14 @@ describe("content script", () => {
     expect(t.querySelectorAll('[data-calltrace="pill"]').length).toBe(1);
   });
 
+  it("finds cashtag links with any href inside article div[lang]", async () => {
+    const art = document.createElement("article");
+    art.innerHTML = '<div lang="en">look <a href="/i/cashtag/BONK" role="link">$BONK</a></div>';
+    document.body.append(art);
+    await new Promise((r) => setTimeout(r, 50));
+    expect(art.querySelectorAll('[data-calltrace="pill"]').length).toBe(1);
+  });
+
   it("asks the background for the cashtag when the pill is hovered", () => {
     const p = document.querySelector('[data-calltrace="pill"]') as HTMLElement;
     p.dispatchEvent(new Event("mouseenter"));
