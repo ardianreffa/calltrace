@@ -1,7 +1,7 @@
 // Content script on x.com: marks cashtags / contract addresses and shows a hover card.
 import { extractAddresses, extractCashtags } from "./extract";
 import { age, usd } from "./format";
-import type { ResolveResult, SinceTweet } from "./types";
+import type { ResolveResult, SinceTweet, Timeline } from "./types";
 
 const ATTRIBUTION = "Data by CoinGecko API";
 
@@ -13,7 +13,7 @@ shadow.innerHTML = `<style>
   .card{display:none;position:fixed;min-width:240px;max-width:300px;padding:12px;border-radius:12px;
     background:#0f1419;color:#e7e9ea;font:13px/1.4 system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.4);pointer-events:auto}
   .card.open{display:block} .name{font-weight:700;font-size:14px} .row{display:flex;justify-content:space-between;margin-top:4px}
-  .muted{color:#8b98a5} .head{display:flex;align-items:center;gap:8px} .logo{width:24px;height:24px;border-radius:50%;flex:none;object-fit:cover} .logo.fallback{display:inline-flex;align-items:center;justify-content:center;background:#1d9bf0;color:#fff;font-weight:700;font-size:12px} .name{font-weight:700;font-size:15px} .price{font-weight:600} .ca{margin-top:2px;font:12px ui-monospace,monospace;color:#8b98a5;cursor:pointer} .copy{color:#1d9bf0} .grid{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin-top:8px} .grid span:nth-child(even){text-align:right} .foot{display:flex;justify-content:space-between;align-items:center;margin-top:8px} .foot a{color:#1d9bf0;text-decoration:none;font-size:12px} .foot .attr{margin-top:0} .since{margin-top:8px;padding-top:6px;border-top:1px solid #2f3336} .up{color:#00ba7c} .down{color:#f4212e} .warn{margin-top:6px;color:#ffd166;font-size:12px} .attr{margin-top:8px;font-size:11px;color:#8b98a5}
+  .muted{color:#8b98a5} .head{display:flex;align-items:center;gap:8px} .logo{width:24px;height:24px;border-radius:50%;flex:none;object-fit:cover} .logo.fallback{display:inline-flex;align-items:center;justify-content:center;background:#1d9bf0;color:#fff;font-weight:700;font-size:12px} .name{font-weight:700;font-size:15px} .price{font-weight:600} .ca{margin-top:2px;font:12px ui-monospace,monospace;color:#8b98a5;cursor:pointer} .copy{color:#1d9bf0} .grid{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin-top:8px} .grid span:nth-child(even){text-align:right} .foot{display:flex;justify-content:space-between;align-items:center;margin-top:8px} .foot a{color:#1d9bf0;text-decoration:none;font-size:12px} .sect{font-weight:700;margin-bottom:2px} .call{font-size:12px;margin-top:2px} .call.mine{background:rgba(29,155,240,.15);border-radius:6px;padding:1px 4px} .rank{font-weight:700;color:#ffd166} .note{font-size:10px;color:#8b98a5;margin-top:3px} .foot .attr{margin-top:0} .since{margin-top:8px;padding-top:6px;border-top:1px solid #2f3336} .up{color:#00ba7c} .down{color:#f4212e} .warn{margin-top:6px;color:#ffd166;font-size:12px} .attr{margin-top:8px;font-size:11px;color:#8b98a5}
 </style><div class="card"></div>`;
 document.documentElement.appendChild(host);
 const card = shadow.querySelector(".card") as HTMLDivElement;
@@ -24,19 +24,19 @@ const TIMEOUT_MS = 10_000;
 // Never hangs: a missing service worker, an invalidated extension context (extension reloaded
 // but the tab was not) or a slow backend all end as { ok: false } with a readable reason.
 // Only successful answers are cached, so a retry after fixing the cause works.
-function resolve(q: string, t?: number): Promise<ResolveResult> {
+function resolve(q: string, meta: TweetMeta): Promise<ResolveResult> {
   // After the extension is reloaded, content scripts left in open tabs lose chrome.runtime.
   if (!globalThis.chrome?.runtime?.id) {
     return Promise.resolve({ ok: false, error: "Calltrace was updated. Refresh this tab (Cmd+R)." });
   }
-  const key = `${q}|${t ?? ""}`;
+  const key = `${q}|${meta.tweetId ?? meta.t ?? ""}`;
   const hit = resolved.get(key);
   if (hit) return hit;
   const attempt = new Promise<ResolveResult>((done) => {
     const timer = setTimeout(() => done({ ok: false, error: "timeout: backend did not answer in 10s" }), TIMEOUT_MS);
     try {
       chrome.runtime
-        .sendMessage({ type: "resolve", q, t })
+        .sendMessage({ type: "resolve", q, t: meta.t, tweet: meta.tweetId, handle: meta.handle })
         .then((r: ResolveResult | undefined) => done(r ?? { ok: false, error: "no answer from the extension background" }))
         .catch((e: unknown) => done({ ok: false, error: String(e) }))
         .finally(() => clearTimeout(timer));
@@ -64,32 +64,32 @@ function snowflakeToUnix(id: string): number | undefined {
   return Number.isFinite(ms) ? Math.floor(ms / 1000) : undefined;
 }
 
-// Time of one tweet container: <time datetime> if present, else the id in its /status/<id> link.
-function timeIn(node: Element): number | undefined {
+interface TweetMeta { t?: number; tweetId?: string; handle?: string }
+
+// The tweet's own permalink: /<handle>/status/<id>. Prefer the one wrapping the <time> (the
+// timestamp link in the header); otherwise the first status link in the container.
+function metaIn(node: Element): TweetMeta | undefined {
+  const links = [...node.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]')];
+  const link = links.find((a) => a.querySelector("time")) ?? links[0];
+  const m = link?.getAttribute("href")?.match(/^\/([A-Za-z0-9_]{1,15})\/status\/(\d{15,20})/);
   const iso = node.querySelector("time[datetime]")?.getAttribute("datetime");
-  if (iso) {
-    const ms = Date.parse(iso);
-    if (Number.isFinite(ms)) return Math.floor(ms / 1000);
-  }
-  for (const a of node.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]')) {
-    const id = a.getAttribute("href")?.match(/\/status\/(\d{15,20})/)?.[1];
-    // Skip links to quoted tweets' media/analytics; the first plain status link is the tweet itself.
-    if (id) return snowflakeToUnix(id);
-  }
+  const isoMs = iso ? Date.parse(iso) : NaN;
+  if (m) return { tweetId: m[2], handle: m[1], t: snowflakeToUnix(m[2]) };
+  if (Number.isFinite(isoMs)) return { t: Math.floor(isoMs / 1000) };
   return undefined;
 }
 
-// Walk up from the pill to the nearest container that holds this tweet's time. Stops at the
-// tweet's own timeline cell and never searches the whole timeline, so it cannot pick a neighbour.
-function tweetTime(el: Element): number | undefined {
+// Walk up from the pill to the nearest container that holds this tweet's permalink or time.
+// Stops at the tweet's own timeline cell and never searches the whole timeline.
+function tweetMeta(el: Element): TweetMeta {
   let node: Element | null = el.parentElement;
   for (let depth = 0; node && depth < 20; depth++, node = node.parentElement) {
     if (node === document.body || node.matches('main, [aria-label^="Timeline"], [data-testid="primaryColumn"]')) break;
-    const t = timeIn(node);
-    if (t !== undefined) return t;
+    const meta = metaIn(node);
+    if (meta) return meta;
     if (node.matches('[data-testid="cellInnerDiv"]')) break;
   }
-  return undefined;
+  return {};
 }
 
 function pct(n: number) {
@@ -103,8 +103,9 @@ async function showCard(q: string, anchor: Element) {
   card.style.top = `${Math.max(8, Math.min(r.top - 8, innerHeight - 220))}px`;
   card.innerHTML = `<div class="muted">Loading ${escapeHtml(q)}…</div><div class="attr">${ATTRIBUTION}</div>`;
   card.classList.add("open");
-  const t = tweetTime(anchor);
-  const res = await resolve(q, t);
+  const meta = tweetMeta(anchor);
+  const t = meta.t;
+  const res = await resolve(q, meta);
   if (!card.classList.contains("open")) return;
   if (!res.ok) {
     const msg = res.error === "not found" ? `No Solana pool found for ${escapeHtml(q)}` : `Could not load ${escapeHtml(q)}: ${escapeHtml(res.error)}`;
@@ -130,6 +131,7 @@ async function showCard(q: string, anchor: Element) {
       <span class="muted">Pool age</span><span>${age(p.poolCreatedAt)}</span>
     </div>
     ${sinceRows(res.sinceTweet ?? null, res.sinceTweetError ?? (t === undefined ? "tweet time not found on the page" : null))}
+    ${timelineRows(res.timeline ?? null)}
     ${res.ambiguous ? `<div class="warn">Unverified match. Other tokens use this ticker: ${res.alternatives.map((a) => escapeHtml(a.name)).join(", ") || "none listed"}</div>` : ""}
     <div class="foot">
       ${res.coingeckoUrl ? `<a href="${escapeHtml(res.coingeckoUrl)}" target="_blank" rel="noopener">View on CoinGecko</a>` : "<span></span>"}
@@ -180,6 +182,33 @@ function sinceRows(st: SinceTweet | null, error: string | null): string {
     <div class="row"><span class="muted">Since this tweet</span><span class="${color}"><b>${change}</b></span></div>
     ${fromPeak}
   </div>`;
+}
+
+function after(mins: number | null): string {
+  if (mins === null) return "";
+  if (mins < 0) return "before pool";
+  if (mins < 60) return `${mins}m after pool`;
+  if (mins < 48 * 60) return `${Math.round(mins / 60)}h after pool`;
+  return `${Math.round(mins / 1440)}d after pool`;
+}
+
+// "Who called it first": the earliest recorded calls, with where this tweet sits in the line.
+function timelineRows(tl: Timeline | null): string {
+  if (!tl || tl.total === 0) return "";
+  const rows = tl.first.slice(0, 3).map((e) => {
+    const mine = tl.thisRank === e.rank ? " mine" : "";
+    const now = e.changeSinceCallPct === null ? "" : ` · <span class="${e.changeSinceCallPct >= 0 ? "up" : "down"}">${pct(e.changeSinceCallPct)}</span>`;
+    return `<div class="call${mine}"><span class="rank">#${e.rank}</span> @${escapeHtml(e.handle)} <span class="muted">${after(e.minutesAfterPool)}${e.priceAtTweet !== null ? ` · at ${usd(e.priceAtTweet)}` : ""}</span>${now}</div>`;
+  }).join("");
+  const me = tl.thisRank && tl.thisRank > 3
+    ? (() => {
+        const e = tl.first.find((x) => x.rank === tl.thisRank);
+        const vs = e?.vsFirstCallPct ?? null;
+        return `<div class="call mine">This tweet: call #${tl.thisRank} of ${tl.total}${vs !== null ? `, price ${pct(vs)} vs first caller` : ""}</div>`;
+      })()
+    : tl.thisRank ? "" : "";
+  return `<div class="since"><div class="sect">First callers <span class="muted">(${tl.total} seen)</span></div>${rows}${me}
+    <div class="note">From tweets seen by Calltrace users</div></div>`;
 }
 
 function hideCard() {

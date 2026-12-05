@@ -28,9 +28,20 @@ async function logoDataUrl(url: string): Promise<string | null> {
   return out;
 }
 
+function resolveParams(msg: ResolveRequest): string {
+  const p = new URLSearchParams({ q: msg.q });
+  if (msg.tweet && msg.handle) {
+    p.set("tweet", msg.tweet);
+    p.set("handle", msg.handle);
+  } else if (msg.t) {
+    p.set("t", String(msg.t));
+  }
+  return p.toString();
+}
+
 chrome.runtime.onMessage.addListener((msg: ResolveRequest, _sender, reply: (r: ResolveResult) => void) => {
   if (msg?.type !== "resolve") return false;
-  fetch(`${__CALLTRACE_API__}/resolve?q=${encodeURIComponent(msg.q)}${msg.t ? `&t=${msg.t}` : ""}`, { signal: AbortSignal.timeout(9_000) })
+  fetch(`${__CALLTRACE_API__}/resolve?${resolveParams(msg)}`, { signal: AbortSignal.timeout(9_000) })
     .then(async (res) => {
       const body = await res.json();
       if (!res.ok) return reply({ ok: false, error: body.error ?? `HTTP ${res.status}` });

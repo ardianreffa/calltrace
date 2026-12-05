@@ -21,12 +21,14 @@ export interface Resolved {
   sinceTweet?: SinceTweet | null;
   sinceTweetError?: string | null;
   imageUrl?: string | null;
+  timeline?: Timeline | null;
+  timelineError?: string | null;
   coinId?: string;
   coingeckoUrl?: string;
   attribution: string;
 }
 export type ResolveResult = Resolved | { ok: false; error: string };
-export interface ResolveRequest { type: "resolve"; q: string; t?: number }
+export interface ResolveRequest { type: "resolve"; q: string; t?: number; tweet?: string; handle?: string }
 
 export interface SinceTweet {
   tweetedAt: string;
@@ -34,4 +36,22 @@ export interface SinceTweet {
   candleAt: string;
   changePct: number | null;
   peakSinceTweet: number | null;
+}
+
+export interface TimelineEntry {
+  rank: number;
+  handle: string;
+  tweetId: string;
+  tweetedAt: string;
+  priceAtTweet: number | null;
+  minutesAfterPool: number | null;
+  changeSinceCallPct: number | null;
+  vsFirstCallPct: number | null;
+}
+
+export interface Timeline {
+  poolCreatedAt: string | null;
+  total: number;
+  thisRank: number | null;
+  first: TimelineEntry[];
 }

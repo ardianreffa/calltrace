@@ -141,7 +141,31 @@ describe("content script", () => {
     await new Promise((r) => setTimeout(r, 50));
     cell.querySelector<HTMLElement>('[data-calltrace="pill"]')!.dispatchEvent(new Event("mouseenter"));
     // 1996999999999999999 >> 22 + Twitter epoch = 2025-12-05T17:47:57Z
-    expect(send).toHaveBeenLastCalledWith({ type: "resolve", q: "$SNOW", t: 1764956877 });
+    expect(send).toHaveBeenLastCalledWith({ type: "resolve", q: "$SNOW", t: 1764956877, tweet: "1996999999999999999", handle: "someone" });
+  });
+
+  it("shows the first callers and highlights where this tweet sits", async () => {
+    const send = (globalThis as any).chrome.runtime.sendMessage;
+    const e = (rank: number, handle: string, tweetId: string, mins: number, price: number, change: number, vs: number | null) =>
+      ({ rank, handle, tweetId, tweetedAt: "2026-12-05T10:00:00Z", priceAtTweet: price, minutesAfterPool: mins, changeSinceCallPct: change, vsFirstCallPct: vs });
+    send.mockImplementationOnce(async () => ({
+      ok: true,
+      pool: { poolAddress: "P", name: "PEPE2 / SOL", dex: null, tokenAddress: "Mint1111111111111111111111111111111111111", priceUsd: 2, liquidityUsd: 1, poolCreatedAt: null },
+      confidence: "high", ambiguous: false, alternatives: [], attribution: "Data by CoinGecko API",
+      timeline: { poolCreatedAt: null, total: 5, thisRank: 5, first: [e(1, "early_anon", "1", 30, 0.1, 1900, null), e(2, "mid", "2", 90, 0.5, 300, 400), e(3, "x", "3", 120, 1, 100, 900), e(4, "y", "4", 150, 1.5, 33, 1400), e(5, "big_kol", "5", 180, 1.9, 5, 1800)] },
+    }));
+    const art = document.createElement("article");
+    art.innerHTML = '<a href="/big_kol/status/1996999999999999999"><time datetime="2025-12-05T17:47:57.000Z">1h</time></a><div lang="en"><a href="/x">$PEPE2</a></div>';
+    document.body.append(art);
+    await new Promise((r) => setTimeout(r, 50));
+    art.querySelector<HTMLElement>('[data-calltrace="pill"]')!.dispatchEvent(new Event("mouseenter"));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(send).toHaveBeenLastCalledWith({ type: "resolve", q: "$PEPE2", t: 1764956877, tweet: "1996999999999999999", handle: "big_kol" });
+    const host = [...document.documentElement.children].find((x) => (x as HTMLElement).shadowRoot) as HTMLElement;
+    const text = host.shadowRoot!.querySelector(".card")!.textContent!;
+    for (const s of ["First callers", "(5 seen)", "#1 @early_anon", "30m after pool", "+1900%", "This tweet: call #5 of 5, price +1800% vs first caller"]) {
+      expect(text).toContain(s);
+    }
   });
 
   it("asks the background for the cashtag when the pill is hovered", () => {
