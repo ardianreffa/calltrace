@@ -39,12 +39,16 @@ export async function fetchTweet(handle: string, tweetId: string, fetchImpl: Fet
   try {
     const res = await fetchImpl(url, { signal: AbortSignal.timeout(6_000) });
     if (res.status === 404) return { status: "not_found", handle: null, text: null };
-    if (!res.ok) return { status: "error", handle: null, text: null };
+    if (!res.ok) {
+      console.warn(`[calltrace] X oEmbed ${res.status} for tweet ${tweetId}`);
+      return { status: "error", handle: null, text: null };
+    }
     const body = (await res.json()) as { author_url?: string; html?: string };
     const author = body.author_url?.match(/(?:twitter|x)\.com\/([A-Za-z0-9_]{1,15})\/?$/)?.[1] ?? null;
     const p = body.html?.match(/<p[^>]*>([\s\S]*?)<\/p>/i)?.[1];
     return { status: "ok", handle: author, text: p ? htmlToText(p) : null };
-  } catch {
+  } catch (err) {
+    console.warn(`[calltrace] X oEmbed failed for tweet ${tweetId}:`, err instanceof Error ? err.message : err);
     return { status: "error", handle: null, text: null };
   }
 }

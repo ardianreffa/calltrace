@@ -37,7 +37,13 @@ export function createApp(
       if (!todo.length) break;
       let changed = false;
       await Promise.all(todo.map(async (e) => {
-        const ok = await authorCache.wrap(`author:${e.tweetId}:${e.handle.toLowerCase()}`, () => verifyAuthor(e.handle, e.tweetId, webFetch));
+        // A failed lookup (X slow or rate limiting) is retried after 5 minutes, not cached for a day.
+        const key = `author:${e.tweetId}:${e.handle.toLowerCase()}`;
+        let ok = authorCache.get(key);
+        if (ok === undefined) {
+          ok = await verifyAuthor(e.handle, e.tweetId, webFetch);
+          authorCache.set(key, ok, ok === null ? 5 * 60_000 : undefined);
+        }
         if (ok === null) return;
         for (const c of calls) if (c.tweetId === e.tweetId) c.verified = ok;
         changed ||= ok === false;

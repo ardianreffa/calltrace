@@ -11,7 +11,12 @@ export class TtlCache<V> {
     return value;
   }
 
-  set(key: string, value: V) {
-    this.store.set(key, { value, expires: this.now() + this.ttlMs });
+  set(key: string, value: V, ttlMs = this.ttlMs) {
+    this.store.set(key, { value, expires: this.now() + ttlMs });
+  }
+
+  get(key: string): V | undefined {
+    const hit = this.store.get(key);
+    return hit && hit.expires > this.now() ? hit.value : undefined;
   }
 }
