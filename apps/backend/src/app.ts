@@ -6,7 +6,7 @@ import { resolveQuery, type Resolution } from "./resolve.js";
 import { sinceTweet, type SinceTweet } from "./history.js";
 import { storeFromEnv, type CallStore } from "./store.js";
 import { checkFrontRun, type FrontRunCheck } from "./frontrun.js";
-import { HANDLE, TWEET_ID, buildTimeline, snowflakeToUnix, type Timeline } from "./timeline.js";
+import { HANDLE, TWEET_ID, buildTimeline, parseSignals, snowflakeToUnix, type Timeline } from "./timeline.js";
 
 export function createApp(makeClient: () => CoinGecko = () => new CoinGecko(), store: CallStore = storeFromEnv()) {
   const app = new Hono();
@@ -39,6 +39,7 @@ export function createApp(makeClient: () => CoinGecko = () => new CoinGecko(), s
     const handle = (c.req.query("handle") ?? "").trim().replace(/^@/, "");
     const validTweet = TWEET_ID.test(tweetId) && HANDLE.test(handle);
     const t = validTweet ? snowflakeToUnix(tweetId)! : Number(c.req.query("t"));
+    const signals = parseSignals((k) => c.req.query(k));
     let since: SinceTweet | null = null;
     let sinceTweetError: string | null = null;
     if (Number.isFinite(t) && t > 0) {
@@ -81,6 +82,7 @@ export function createApp(makeClient: () => CoinGecko = () => new CoinGecko(), s
           tweetedAt: new Date(t * 1000).toISOString(),
           priceAtTweet: since?.priceAtTweet ?? null,
           source: "sighting",
+          ...signals,
         });
       }
       const calls = await store.callsForToken(result.pool.tokenAddress, 200);

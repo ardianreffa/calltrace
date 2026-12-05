@@ -33,6 +33,11 @@ function resolveParams(msg: ResolveRequest): string {
   if (msg.tweet && msg.handle) {
     p.set("tweet", msg.tweet);
     p.set("handle", msg.handle);
+    const sg = msg.signals ?? {};
+    if (sg.reply !== undefined) p.set("reply", sg.reply ? "1" : "0");
+    if (sg.tags !== undefined) p.set("tags", String(sg.tags));
+    if (sg.views !== undefined) p.set("views", String(sg.views));
+    if (sg.th) p.set("th", sg.th);
   } else if (msg.t) {
     p.set("t", String(msg.t));
   }

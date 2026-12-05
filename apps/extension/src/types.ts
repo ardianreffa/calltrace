@@ -31,7 +31,7 @@ export interface Resolved {
   attribution: string;
 }
 export type ResolveResult = Resolved | { ok: false; error: string };
-export interface ResolveRequest { type: "resolve"; q: string; t?: number; tweet?: string; handle?: string }
+export interface ResolveRequest { type: "resolve"; q: string; t?: number; tweet?: string; handle?: string; signals?: TweetSignals }
 
 export interface SinceTweet {
   tweetedAt: string;
@@ -50,6 +50,7 @@ export interface TimelineEntry {
   minutesAfterPool: number | null;
   changeSinceCallPct: number | null;
   vsFirstCallPct: number | null;
+  flags?: string[];
 }
 
 export interface Timeline {
@@ -57,7 +58,14 @@ export interface Timeline {
   total: number;
   thisRank: number | null;
   first: TimelineEntry[];
+  credibleTotal?: number;
+  thisCredibleRank?: number | null;
+  credible?: TimelineEntry[];
+  thisFlags?: string[] | null;
 }
+
+// Spam signals read from the tweet on the page, sent with a resolve request.
+export interface TweetSignals { reply?: boolean; tags?: number; views?: number; th?: string }
 
 export interface TradeEvidence {
   tx: string;

@@ -1,7 +1,7 @@
 // Content script on x.com: marks cashtags / contract addresses and shows a hover card.
 import { extractAddresses, extractCashtags } from "./extract";
-import { age, usd } from "./format";
-import type { FrontRunCheck, ResolveResult, SinceTweet, Timeline } from "./types";
+import { age, shortDate, usd } from "./format";
+import type { FrontRunCheck, ResolveResult, SinceTweet, Timeline, TimelineEntry, TweetSignals } from "./types";
 
 const ATTRIBUTION = "Data by CoinGecko API";
 
@@ -24,7 +24,7 @@ const TIMEOUT_MS = 10_000;
 // Never hangs: a missing service worker, an invalidated extension context (extension reloaded
 // but the tab was not) or a slow backend all end as { ok: false } with a readable reason.
 // Only successful answers are cached, so a retry after fixing the cause works.
-function resolve(q: string, meta: TweetMeta): Promise<ResolveResult> {
+function resolve(q: string, meta: TweetMeta, signals: TweetSignals = {}): Promise<ResolveResult> {
   // After the extension is reloaded, content scripts left in open tabs lose chrome.runtime.
   if (!globalThis.chrome?.runtime?.id) {
     return Promise.resolve({ ok: false, error: "Calltrace was updated. Refresh this tab (Cmd+R)." });
@@ -36,7 +36,7 @@ function resolve(q: string, meta: TweetMeta): Promise<ResolveResult> {
     const timer = setTimeout(() => done({ ok: false, error: "timeout: backend did not answer in 10s" }), TIMEOUT_MS);
     try {
       chrome.runtime
-        .sendMessage({ type: "resolve", q, t: meta.t, tweet: meta.tweetId, handle: meta.handle })
+        .sendMessage(meta.tweetId ? { type: "resolve", q, t: meta.t, tweet: meta.tweetId, handle: meta.handle, signals } : { type: "resolve", q, t: meta.t, tweet: meta.tweetId, handle: meta.handle })
         .then((r: ResolveResult | undefined) => done(r ?? { ok: false, error: "no answer from the extension background" }))
         .catch((e: unknown) => done({ ok: false, error: String(e) }))
         .finally(() => clearTimeout(timer));
@@ -92,6 +92,52 @@ function tweetMeta(el: Element): TweetMeta {
   return {};
 }
 
+// Spam signals for the tweet holding the pill, read from the page. Each is left out when unclear.
+function parseCount(s: string): number | undefined {
+  const m = s.replace(/,/g, "").match(/(\d+(?:\.\d+)?)\s*([KMB])?/i);
+  if (!m) return undefined;
+  const mult = { K: 1e3, M: 1e6, B: 1e9 }[(m[2] ?? "").toUpperCase() as "K" | "M" | "B"] ?? 1;
+  return Math.round(Number(m[1]) * mult);
+}
+
+export function normaliseText(text: string): string {
+  return text.toLowerCase().replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim();
+}
+
+async function sha256Hex(text: string): Promise<string | undefined> {
+  try {
+    const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+    return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+  } catch {
+    return undefined;
+  }
+}
+
+async function tweetSignals(anchor: Element): Promise<TweetSignals> {
+  const out: TweetSignals = {};
+  const textEl = anchor.closest(TEXT_SELECTOR);
+  if (textEl) {
+    // Text without our own pills, so the hash matches what the author wrote.
+    const clone = textEl.cloneNode(true) as Element;
+    clone.querySelectorAll("[data-calltrace]").forEach((n) => n.remove());
+    const text = clone.textContent ?? "";
+    out.tags = new Set((text.match(/\$[A-Za-z][A-Za-z0-9_]{0,14}\b/g) ?? []).map((t) => t.toUpperCase())).size;
+    const norm = normaliseText(text);
+    if (norm.length >= 8) out.th = await sha256Hex(norm);
+  }
+  const root = anchor.closest('article, [data-testid="cellInnerDiv"]');
+  if (root) {
+    out.reply = [...root.querySelectorAll("div, span")].some(
+      (e) => !textEl?.contains(e) && /^Replying to @/.test((e.textContent ?? "").trim()) && e.children.length < 4,
+    );
+    const analytics = root.querySelector<HTMLAnchorElement>('a[href$="/analytics"]');
+    const label = analytics?.getAttribute("aria-label") ?? analytics?.textContent ?? "";
+    const views = label ? parseCount(label) : undefined;
+    if (views !== undefined) out.views = views;
+  }
+  return out;
+}
+
 function pct(n: number) {
   const sign = n > 0 ? "+" : "";
   return `${sign}${Math.abs(n) >= 100 ? n.toFixed(0) : n.toFixed(1)}%`;
@@ -105,7 +151,7 @@ async function showCard(q: string, anchor: Element) {
   card.classList.add("open");
   const meta = tweetMeta(anchor);
   const t = meta.t;
-  const res = await resolve(q, meta);
+  const res = await resolve(q, meta, meta.tweetId ? await tweetSignals(anchor) : {});
   if (!card.classList.contains("open")) return;
   if (!res.ok) {
     const msg = res.error === "not found" ? `No Solana pool found for ${escapeHtml(q)}` : `Could not load ${escapeHtml(q)}: ${escapeHtml(res.error)}`;
@@ -193,32 +239,57 @@ function after(mins: number | null): string {
   return `${Math.round(mins / 1440)}d after pool`;
 }
 
-// "Who called it first": the earliest recorded calls, with where this tweet sits in the line.
+// Time since pool launch only means something for young tokens; older ones show the tweet date.
+const YOUNG_POOL_MINS = 30 * 1440;
+function when(e: TimelineEntry): string {
+  const m = e.minutesAfterPool;
+  return m !== null && m < YOUNG_POOL_MINS ? after(m) : shortDate(e.tweetedAt);
+}
+
+function earlier(aIso: string, bIso: string): string {
+  const mins = Math.round((Date.parse(bIso) - Date.parse(aIso)) / 60000);
+  if (!(mins > 0)) return "";
+  return mins < 60 ? `${mins}m earlier` : mins < 48 * 60 ? `${Math.round(mins / 60)}h earlier` : `${Math.round(mins / 1440)}d earlier`;
+}
+
+// "Who called it first": the earliest credible callers (spam filtered), where this tweet sits,
+// and the raw first mention when a filtered post came before them.
 function timelineRows(tl: Timeline | null, error: string | null, skipped: string | null): string {
-  // Always say something: an error, nothing recorded yet, or only this call.
-  const box = (inner: string) => `<div class="since"><div class="sect">First callers</div>${inner}</div>`;
-  if (!tl) return box(`<div class="muted">Unavailable (${escapeHtml(error ?? "no data")})</div>`);
+  const box = (title: string, inner: string) => `<div class="since"><div class="sect">${title}</div>${inner}</div>`;
+  if (!tl) return box("First callers", `<div class="muted">Unavailable (${escapeHtml(error ?? "no data")})</div>`);
   if (tl.total === 0) {
-    return box(`<div class="muted">No calls recorded yet${skipped ? ` (this tweet was not recorded: ${escapeHtml(skipped)})` : ""}</div>`);
+    return box("First callers", `<div class="muted">No calls recorded yet${skipped ? ` (this tweet was not recorded: ${escapeHtml(skipped)})` : ""}</div>`);
   }
-  if (tl.total === 1 && tl.thisRank === 1) {
-    return box(`<div class="call mine"><span class="rank">#1</span> This tweet is the first call Calltrace has seen for this token</div>
-      <div class="note">From tweets seen by Calltrace users</div>`);
+  // Older backends send no credible list: treat every mention as credible.
+  const credible = tl.credible ?? tl.first;
+  const credibleTotal = tl.credibleTotal ?? tl.total;
+  const thisRank = tl.credible ? tl.thisCredibleRank ?? null : tl.thisRank;
+  const flagsOf = (e: TimelineEntry) => (e.flags?.length ? ` <span class="muted">(filtered: ${escapeHtml(e.flags.join(", "))})</span>` : "");
+  const note = `<div class="note">From tweets seen by Calltrace users. Not counted: replies, 4+ cashtags, copy-paste text, low views.</div>`;
+  const notCounted = tl.thisFlags?.length ? `<div class="warn">This tweet is not counted: ${escapeHtml(tl.thisFlags.join(", "))}</div>` : "";
+  const rawFirst = tl.first[0];
+  const firstMention = rawFirst && rawFirst.flags?.length && rawFirst.tweetId !== credible[0]?.tweetId
+    ? `<div class="call"><span class="muted">First mention:</span> @${escapeHtml(rawFirst.handle)} <span class="muted">${credible[0] ? earlier(rawFirst.tweetedAt, credible[0].tweetedAt) : when(rawFirst)}</span>${flagsOf(rawFirst)}</div>`
+    : "";
+  const title = `First callers <span class="muted">(${credibleTotal} credible${tl.total !== credibleTotal ? ` · ${tl.total} mentions` : ""})</span>`;
+  if (credibleTotal === 0) {
+    return box(title, `<div class="muted">No credible caller yet.</div>${firstMention}${notCounted}${note}`);
   }
-  const rows = tl.first.slice(0, 3).map((e) => {
-    const mine = tl.thisRank === e.rank ? " mine" : "";
+  if (credibleTotal === 1 && thisRank === 1) {
+    return box(title, `<div class="call mine"><span class="rank">#1</span> This tweet is the first credible call Calltrace has seen for this token</div>${firstMention}${note}`);
+  }
+  const rows = credible.slice(0, 3).map((e) => {
+    const mine = thisRank === e.rank ? " mine" : "";
     const now = e.changeSinceCallPct === null ? "" : ` · <span class="${e.changeSinceCallPct >= 0 ? "up" : "down"}">${pct(e.changeSinceCallPct)}</span>`;
-    return `<div class="call${mine}"><span class="rank">#${e.rank}</span> @${escapeHtml(e.handle)} <span class="muted">${after(e.minutesAfterPool)}${e.priceAtTweet !== null ? ` · at ${usd(e.priceAtTweet)}` : ""}</span>${now}</div>`;
+    return `<div class="call${mine}"><span class="rank">#${e.rank}</span> @${escapeHtml(e.handle)} <span class="muted">${when(e)}${e.priceAtTweet !== null ? ` · at ${usd(e.priceAtTweet)}` : ""}</span>${now}</div>`;
   }).join("");
-  const me = tl.thisRank && tl.thisRank > 3
-    ? (() => {
-        const e = tl.first.find((x) => x.rank === tl.thisRank);
-        const vs = e?.vsFirstCallPct ?? null;
-        return `<div class="call mine">This tweet: call #${tl.thisRank} of ${tl.total}${vs !== null ? `, price ${pct(vs)} vs first caller` : ""}</div>`;
-      })()
-    : tl.thisRank ? "" : "";
-  return `<div class="since"><div class="sect">First callers <span class="muted">(${tl.total} seen)</span></div>${rows}${me}
-    <div class="note">From tweets seen by Calltrace users</div></div>`;
+  let me = "";
+  if (thisRank && thisRank > 3) {
+    const e = credible.find((x) => x.rank === thisRank);
+    const vs = e?.vsFirstCallPct ?? null;
+    me = `<div class="call mine">This tweet: call #${thisRank} of ${credibleTotal}${vs !== null ? `, price ${pct(vs)} vs first caller` : ""}</div>`;
+  }
+  return box(title, `${rows}${me}${firstMention}${notCounted}${note}`);
 }
 
 function rel(mins: number): string {

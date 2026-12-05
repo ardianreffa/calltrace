@@ -10,7 +10,7 @@ Built for **Long Tail: A Solana Hackathon** (CoinGecko API x Superteam). **Data 
 
 - **Chrome extension (MV3)** reads cashtags and Solana contract addresses in tweets already on screen (no X API) and shows a hover card.
 - **Backend (Hono, Vercel)** holds the CoinGecko key, caches responses and resolves tickers: contract address first, else the deepest-liquidity Solana pool whose symbol matches.
-- **Supabase** stores calls and public KOL wallets. Run `supabase/migrations/0001_init.sql` then `0002_grants.sql` in the SQL Editor.
+- **Supabase** stores calls and public KOL wallets. Run `supabase/migrations/0001_init.sql` then `0002_grants.sql` and `0003_credibility.sql` in the SQL Editor.
 - **Solana** memo transactions record calls on-chain (coming next).
 
 ### CoinGecko endpoints used

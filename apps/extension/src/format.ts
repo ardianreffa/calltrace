@@ -13,5 +13,15 @@ export function age(fromIso: string | null | undefined, now = Date.now()): strin
   if (mins < 60) return `${mins}m`;
   const hours = Math.floor(mins / 60);
   if (hours < 48) return `${hours}h`;
-  return `${Math.floor(hours / 24)}d`;
+  const days = Math.floor(hours / 24);
+  if (days < 365) return `${days}d`;
+  return `${(days / 365).toFixed(1)}y`;
+}
+
+// "5 Dec 2025": used instead of "1110d after pool" for tokens that are not young any more.
+export function shortDate(iso: string): string {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  const m = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"][d.getUTCMonth()];
+  return `${d.getUTCDate()} ${m} ${d.getUTCFullYear()}`;
 }

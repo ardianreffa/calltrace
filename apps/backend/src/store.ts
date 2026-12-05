@@ -9,6 +9,12 @@ export interface CallRecord {
   tweetedAt: string; // ISO
   priceAtTweet: number | null;
   source: "seed" | "user" | "sighting";
+  // Spam signals read from the tweet on x.com; null when unknown.
+  isReply?: boolean | null;
+  cashtagCount?: number | null;
+  views?: number | null;
+  textHash?: string | null;
+  seenAt?: string | null; // when Calltrace first recorded it (ISO)
 }
 
 import type { KolWallet } from "./frontrun.js";
@@ -28,7 +34,7 @@ export class MemoryStore implements CallStore {
     return this.wallets.filter((w) => w.handle.toLowerCase() === handle.toLowerCase());
   }
   async upsertCall(call: CallRecord) {
-    if (!this.calls.has(call.tweetId)) this.calls.set(call.tweetId, call);
+    if (!this.calls.has(call.tweetId)) this.calls.set(call.tweetId, { seenAt: new Date().toISOString(), ...call });
   }
   async callsForToken(tokenAddress: string, limit: number) {
     return [...this.calls.values()]
@@ -50,22 +56,41 @@ export class SupabaseStore implements CallStore {
     return { apikey: this.serviceKey, ...auth, "content-type": "application/json", ...extra };
   }
 
-  async upsertCall(c: CallRecord) {
+  // True once a request shows migration 0003 has not been run: fall back to the old columns.
+  legacySchema = false;
+
+  private static missingColumn(status: number, body: string) {
+    return (status === 400 || status === 404) && /42703|PGRST204|column/i.test(body);
+  }
+
+  async upsertCall(c: CallRecord): Promise<void> {
+    const row: Record<string, unknown> = {
+      tweet_id: c.tweetId,
+      handle: c.handle,
+      token_address: c.tokenAddress,
+      pool_address: c.poolAddress,
+      tweeted_at: c.tweetedAt,
+      price_at_tweet: c.priceAtTweet,
+      source: c.source,
+    };
+    if (!this.legacySchema) {
+      Object.assign(row, { is_reply: c.isReply ?? null, cashtag_count: c.cashtagCount ?? null, views: c.views ?? null, text_hash: c.textHash ?? null });
+    }
     const res = await this.fetchImpl(`${this.url}/rest/v1/calls?on_conflict=tweet_id`, {
       method: "POST",
       // First sighting wins: a later sighting of the same tweet never rewrites it.
       headers: this.headers({ prefer: "resolution=ignore-duplicates,return=minimal" }),
-      body: JSON.stringify({
-        tweet_id: c.tweetId,
-        handle: c.handle,
-        token_address: c.tokenAddress,
-        pool_address: c.poolAddress,
-        tweeted_at: c.tweetedAt,
-        price_at_tweet: c.priceAtTweet,
-        source: c.source,
-      }),
+      body: JSON.stringify(row),
     });
-    if (!res.ok) throw new Error(`supabase insert ${res.status}: ${(await res.text()).slice(0, 160)}`);
+    if (!res.ok) {
+      const body = await res.text();
+      if (!this.legacySchema && SupabaseStore.missingColumn(res.status, body)) {
+        console.warn("[calltrace] calls table has no spam-signal columns yet: run supabase/migrations/0003_credibility.sql");
+        this.legacySchema = true;
+        return this.upsertCall(c);
+      }
+      throw new Error(`supabase insert ${res.status}: ${body.slice(0, 160)}`);
+    }
   }
 
   async kolWallets(handle: string): Promise<KolWallet[]> {
@@ -77,15 +102,24 @@ export class SupabaseStore implements CallStore {
     return ((await res.json()) as any[]).map((r) => ({ handle: r.handle, wallet: r.wallet, sourceUrl: r.source_url }));
   }
 
-  async callsForToken(tokenAddress: string, limit: number) {
+  async callsForToken(tokenAddress: string, limit: number): Promise<CallRecord[]> {
+    const base = "tweet_id,handle,token_address,pool_address,tweeted_at,price_at_tweet,source,created_at";
     const q = new URLSearchParams({
-      select: "tweet_id,handle,token_address,pool_address,tweeted_at,price_at_tweet,source",
+      select: this.legacySchema ? base : `${base},is_reply,cashtag_count,views,text_hash`,
       token_address: `eq.${tokenAddress}`,
       order: "tweeted_at.asc",
       limit: String(limit),
     });
     const res = await this.fetchImpl(`${this.url}/rest/v1/calls?${q}`, { headers: this.headers() });
-    if (!res.ok) throw new Error(`supabase select ${res.status}: ${(await res.text()).slice(0, 160)}`);
+    if (!res.ok) {
+      const body = await res.text();
+      if (!this.legacySchema && SupabaseStore.missingColumn(res.status, body)) {
+        console.warn("[calltrace] calls table has no spam-signal columns yet: run supabase/migrations/0003_credibility.sql");
+        this.legacySchema = true;
+        return this.callsForToken(tokenAddress, limit);
+      }
+      throw new Error(`supabase select ${res.status}: ${body.slice(0, 160)}`);
+    }
     const rows = (await res.json()) as any[];
     return rows.map((r) => ({
       tweetId: r.tweet_id,
@@ -95,6 +129,11 @@ export class SupabaseStore implements CallStore {
       tweetedAt: r.tweeted_at,
       priceAtTweet: r.price_at_tweet === null ? null : Number(r.price_at_tweet),
       source: r.source,
+      isReply: r.is_reply ?? null,
+      cashtagCount: r.cashtag_count ?? null,
+      views: r.views === null || r.views === undefined ? null : Number(r.views),
+      textHash: r.text_hash ?? null,
+      seenAt: r.created_at ?? null,
     }));
   }
 }
