@@ -121,6 +121,17 @@ describe("content script", () => {
     expect(cardEl.querySelector(".logo.fallback")?.textContent).toBe("W");
   });
 
+  it("finds the tweet time even when the tweet is not wrapped in <article>", async () => {
+    const send = (globalThis as any).chrome.runtime.sendMessage;
+    const cell = document.createElement("div");
+    cell.setAttribute("data-testid", "cellInnerDiv");
+    cell.innerHTML = '<div><a href="/u/status/1"><time datetime="2026-12-05T11:00:00.000Z">24m</time></a></div><div data-testid="tweetText">yo <a href="/x">$NOART</a></div>';
+    document.body.append(cell);
+    await new Promise((r) => setTimeout(r, 50));
+    cell.querySelector<HTMLElement>('[data-calltrace="pill"]')!.dispatchEvent(new Event("mouseenter"));
+    expect(send).toHaveBeenLastCalledWith({ type: "resolve", q: "$NOART", t: Date.parse("2026-12-05T11:00:00Z") / 1000 });
+  });
+
   it("asks the background for the cashtag when the pill is hovered", () => {
     const p = document.querySelector('[data-calltrace="pill"]') as HTMLElement;
     p.dispatchEvent(new Event("mouseenter"));

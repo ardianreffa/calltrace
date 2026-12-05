@@ -55,10 +55,18 @@ function escapeHtml(s: string) {
 }
 
 // Tweet time from the <time datetime> in the tweet that holds the pill, as unix seconds.
+// X does not always wrap tweets in <article>, so walk up from the pill to the nearest ancestor that
+// holds a <time datetime>. The nearest one is this tweet's own header, not a neighbour's.
 function tweetTime(el: Element): number | undefined {
-  const iso = el.closest("article")?.querySelector("time")?.getAttribute("datetime");
-  const ms = iso ? Date.parse(iso) : NaN;
-  return Number.isFinite(ms) ? Math.floor(ms / 1000) : undefined;
+  let node: Element | null = el.closest('article, [data-testid="tweet"]') ?? el.parentElement;
+  for (let depth = 0; node && depth < 25; depth++, node = node.parentElement) {
+    const iso = node.querySelector("time[datetime]")?.getAttribute("datetime");
+    if (iso) {
+      const ms = Date.parse(iso);
+      return Number.isFinite(ms) ? Math.floor(ms / 1000) : undefined;
+    }
+  }
+  return undefined;
 }
 
 function pct(n: number) {
@@ -72,7 +80,8 @@ async function showCard(q: string, anchor: Element) {
   card.style.top = `${Math.max(8, Math.min(r.top - 8, innerHeight - 220))}px`;
   card.innerHTML = `<div class="muted">Loading ${escapeHtml(q)}…</div><div class="attr">${ATTRIBUTION}</div>`;
   card.classList.add("open");
-  const res = await resolve(q, tweetTime(anchor));
+  const t = tweetTime(anchor);
+  const res = await resolve(q, t);
   if (!card.classList.contains("open")) return;
   if (!res.ok) {
     const msg = res.error === "not found" ? `No Solana pool found for ${escapeHtml(q)}` : `Could not load ${escapeHtml(q)}: ${escapeHtml(res.error)}`;
@@ -97,7 +106,7 @@ async function showCard(q: string, anchor: Element) {
       <span class="muted">Volume 24h</span><span>${usd(p.volume24hUsd ?? null)}</span>
       <span class="muted">Pool age</span><span>${age(p.poolCreatedAt)}</span>
     </div>
-    ${sinceRows(res.sinceTweet ?? null, res.sinceTweetError ?? null)}
+    ${sinceRows(res.sinceTweet ?? null, res.sinceTweetError ?? (t === undefined ? "tweet time not found on the page" : null))}
     ${res.ambiguous ? `<div class="warn">Unverified match. Other tokens use this ticker: ${res.alternatives.map((a) => escapeHtml(a.name)).join(", ") || "none listed"}</div>` : ""}
     <div class="foot">
       ${res.coingeckoUrl ? `<a href="${escapeHtml(res.coingeckoUrl)}" target="_blank" rel="noopener">View on CoinGecko</a>` : "<span></span>"}
