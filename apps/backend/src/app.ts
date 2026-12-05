@@ -4,8 +4,10 @@ import { ATTRIBUTION, CoinGecko, CoinGeckoError } from "./coingecko.js";
 import { TtlCache } from "./cache.js";
 import { resolveQuery, type Resolution } from "./resolve.js";
 import { sinceTweet, type SinceTweet } from "./history.js";
+import { storeFromEnv, type CallStore } from "./store.js";
+import { HANDLE, TWEET_ID, buildTimeline, snowflakeToUnix, type Timeline } from "./timeline.js";
 
-export function createApp(makeClient: () => CoinGecko = () => new CoinGecko()) {
+export function createApp(makeClient: () => CoinGecko = () => new CoinGecko(), store: CallStore = storeFromEnv()) {
   const app = new Hono();
   const resolveCache = new TtlCache<Resolution | null>(60_000);
   const sinceCache = new TtlCache<SinceTweet | null>(60_000);
@@ -17,7 +19,7 @@ export function createApp(makeClient: () => CoinGecko = () => new CoinGecko()) {
   app.use("*", cors({ origin: "*", allowMethods: ["GET"] }));
 
   // Reports whether the key is configured (true/false only, never the value).
-  app.get("/health", (c) => c.json({ ok: true, cgKeyConfigured: Boolean(process.env.CG_KEY?.trim()) }));
+  app.get("/health", (c) => c.json({ ok: true, cgKeyConfigured: Boolean(process.env.CG_KEY?.trim()), store: store.kind }));
 
   // GET /resolve?q=$WIF  or  /resolve?q=<mint address>
   app.get("/resolve", async (c) => {
@@ -29,8 +31,12 @@ export function createApp(makeClient: () => CoinGecko = () => new CoinGecko()) {
     // ambiguous = the UI should show "did you mean" with the alternatives.
     const ambiguous = result.confidence !== "high";
 
-    // Optional t = tweet time (unix seconds): adds the price at the tweet and the change since.
-    const t = Number(c.req.query("t"));
+    // Optional tweet + handle: the tweet being viewed. Its time comes from the tweet id itself
+    // (a client cannot backdate it); t (unix seconds) is accepted when no tweet id is given.
+    const tweetId = (c.req.query("tweet") ?? "").trim();
+    const handle = (c.req.query("handle") ?? "").trim().replace(/^@/, "");
+    const validTweet = TWEET_ID.test(tweetId) && HANDLE.test(handle);
+    const t = validTweet ? snowflakeToUnix(tweetId)! : Number(c.req.query("t"));
     let since: SinceTweet | null = null;
     let sinceTweetError: string | null = null;
     if (Number.isFinite(t) && t > 0) {
@@ -60,7 +66,29 @@ export function createApp(makeClient: () => CoinGecko = () => new CoinGecko()) {
     const coingeckoUrl = result.coinId
       ? `https://www.coingecko.com/en/coins/${result.coinId}`
       : `https://www.geckoterminal.com/solana/pools/${result.pool.poolAddress}`;
-    return c.json({ ...result, ambiguous, sinceTweet: since, sinceTweetError, imageUrl, coingeckoUrl, attribution: ATTRIBUTION });
+    // Record this tweet as a call (first sighting wins), then build the first-caller timeline.
+    let timeline: Timeline | null = null;
+    let timelineError: string | null = null;
+    try {
+      if (validTweet) {
+        await store.upsertCall({
+          tweetId,
+          handle,
+          tokenAddress: result.pool.tokenAddress,
+          poolAddress: result.pool.poolAddress,
+          tweetedAt: new Date(t * 1000).toISOString(),
+          priceAtTweet: since?.priceAtTweet ?? null,
+          source: "sighting",
+        });
+      }
+      const calls = await store.callsForToken(result.pool.tokenAddress, 200);
+      timeline = buildTimeline(calls, result.pool.poolCreatedAt, result.pool.priceUsd, validTweet ? tweetId : undefined);
+    } catch (err) {
+      timelineError = err instanceof Error ? err.message : "timeline unavailable";
+      console.error("[calltrace] timeline failed:", timelineError);
+    }
+
+    return c.json({ ...result, ambiguous, sinceTweet: since, sinceTweetError, imageUrl, coingeckoUrl, timeline, timelineError, attribution: ATTRIBUTION });
   });
 
   app.onError((err, c) => {
