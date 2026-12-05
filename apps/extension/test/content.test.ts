@@ -46,6 +46,19 @@ describe("content script", () => {
     expect(art.querySelectorAll('[data-calltrace="pill"]').length).toBe(1);
   });
 
+  it("shows an error instead of loading forever when the background fails", async () => {
+    const send = (globalThis as any).chrome.runtime.sendMessage;
+    send.mockImplementationOnce(async () => { throw new Error("Could not establish connection"); });
+    const art = document.createElement("article");
+    art.innerHTML = '<div lang="en"><a href="/x">$FAIL</a></div>';
+    document.body.append(art);
+    await new Promise((r) => setTimeout(r, 50));
+    art.querySelector<HTMLElement>('[data-calltrace="pill"]')!.dispatchEvent(new Event("mouseenter"));
+    await new Promise((r) => setTimeout(r, 50));
+    const host = [...document.documentElement.children].find((e) => (e as HTMLElement).shadowRoot) as HTMLElement;
+    expect(host.shadowRoot!.querySelector(".card")!.textContent).toContain("Could not load $FAIL");
+  });
+
   it("asks the background for the cashtag when the pill is hovered", () => {
     const p = document.querySelector('[data-calltrace="pill"]') as HTMLElement;
     p.dispatchEvent(new Event("mouseenter"));

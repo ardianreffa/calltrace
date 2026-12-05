@@ -19,9 +19,30 @@ document.documentElement.appendChild(host);
 const card = shadow.querySelector(".card") as HTMLDivElement;
 
 const resolved = new Map<string, Promise<ResolveResult>>();
+const TIMEOUT_MS = 10_000;
+
+// Never hangs: a missing service worker, an invalidated extension context (extension reloaded
+// but the tab was not) or a slow backend all end as { ok: false } with a readable reason.
+// Only successful answers are cached, so a retry after fixing the cause works.
 function resolve(q: string): Promise<ResolveResult> {
-  if (!resolved.has(q)) resolved.set(q, chrome.runtime.sendMessage({ type: "resolve", q }));
-  return resolved.get(q)!;
+  const hit = resolved.get(q);
+  if (hit) return hit;
+  const attempt = new Promise<ResolveResult>((done) => {
+    const timer = setTimeout(() => done({ ok: false, error: "timeout: backend did not answer in 10s" }), TIMEOUT_MS);
+    try {
+      chrome.runtime
+        .sendMessage({ type: "resolve", q })
+        .then((r: ResolveResult | undefined) => done(r ?? { ok: false, error: "no answer from the extension background" }))
+        .catch((e: unknown) => done({ ok: false, error: String(e) }))
+        .finally(() => clearTimeout(timer));
+    } catch (e) {
+      clearTimeout(timer);
+      done({ ok: false, error: `${String(e)} (reload this tab)` });
+    }
+  });
+  resolved.set(q, attempt);
+  attempt.then((r) => { if (!r.ok) resolved.delete(q); });
+  return attempt;
 }
 
 function escapeHtml(s: string) {
@@ -37,7 +58,8 @@ async function showCard(q: string, anchor: Element) {
   const res = await resolve(q);
   if (!card.classList.contains("open")) return;
   if (!res.ok) {
-    card.innerHTML = `<div class="muted">No Solana pool found for ${escapeHtml(q)}</div><div class="attr">${ATTRIBUTION}</div>`;
+    const msg = res.error === "not found" ? `No Solana pool found for ${escapeHtml(q)}` : `Could not load ${escapeHtml(q)}: ${escapeHtml(res.error)}`;
+    card.innerHTML = `<div class="muted">${msg}</div><div class="attr">${ATTRIBUTION}</div>`;
     return;
   }
   const p = res.pool;
