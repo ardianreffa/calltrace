@@ -132,6 +132,18 @@ describe("content script", () => {
     expect(send).toHaveBeenLastCalledWith({ type: "resolve", q: "$NOART", t: Date.parse("2026-12-05T11:00:00Z") / 1000 });
   });
 
+  it("falls back to the tweet id in the /status/ link when there is no <time datetime>", async () => {
+    const send = (globalThis as any).chrome.runtime.sendMessage;
+    const cell = document.createElement("div");
+    cell.setAttribute("data-testid", "cellInnerDiv");
+    cell.innerHTML = '<div><a href="/someone/status/1996999999999999999"><span>21m</span></a></div><div data-testid="tweetText">gm <a href="/x">$SNOW</a></div>';
+    document.body.append(cell);
+    await new Promise((r) => setTimeout(r, 50));
+    cell.querySelector<HTMLElement>('[data-calltrace="pill"]')!.dispatchEvent(new Event("mouseenter"));
+    // 1996999999999999999 >> 22 + Twitter epoch = 2025-12-05T17:47:57Z
+    expect(send).toHaveBeenLastCalledWith({ type: "resolve", q: "$SNOW", t: 1764956877 });
+  });
+
   it("asks the background for the cashtag when the pill is hovered", () => {
     const p = document.querySelector('[data-calltrace="pill"]') as HTMLElement;
     p.dispatchEvent(new Event("mouseenter"));

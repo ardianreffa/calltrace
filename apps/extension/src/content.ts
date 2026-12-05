@@ -57,17 +57,36 @@ function escapeHtml(s: string) {
 // Tweet time from the <time datetime> in the tweet that holds the pill, as unix seconds.
 // X does not always wrap tweets in <article>, so walk up from the pill to the nearest ancestor that
 // holds a <time datetime>. The nearest one is this tweet's own header, not a neighbour's.
+// Tweet ids are snowflakes: the top bits are milliseconds since 2010-11-04 (Twitter's epoch).
+function snowflakeToUnix(id: string): number | undefined {
+  if (!/^\d{15,20}$/.test(id)) return undefined;
+  const ms = Number((BigInt(id) >> 22n) + 1288834974657n);
+  return Number.isFinite(ms) ? Math.floor(ms / 1000) : undefined;
+}
+
+// Time of one tweet container: <time datetime> if present, else the id in its /status/<id> link.
+function timeIn(node: Element): number | undefined {
+  const iso = node.querySelector("time[datetime]")?.getAttribute("datetime");
+  if (iso) {
+    const ms = Date.parse(iso);
+    if (Number.isFinite(ms)) return Math.floor(ms / 1000);
+  }
+  for (const a of node.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]')) {
+    const id = a.getAttribute("href")?.match(/\/status\/(\d{15,20})/)?.[1];
+    // Skip links to quoted tweets' media/analytics; the first plain status link is the tweet itself.
+    if (id) return snowflakeToUnix(id);
+  }
+  return undefined;
+}
+
+// Walk up from the pill to the nearest container that holds this tweet's time. Stops at the
+// tweet's own timeline cell and never searches the whole timeline, so it cannot pick a neighbour.
 function tweetTime(el: Element): number | undefined {
-  let node: Element | null = el.closest('article, [data-testid="tweet"]') ?? el.parentElement;
-  for (let depth = 0; node && depth < 15; depth++, node = node.parentElement) {
-    // Never search the whole page or timeline: that would pick up another tweet's time.
+  let node: Element | null = el.parentElement;
+  for (let depth = 0; node && depth < 20; depth++, node = node.parentElement) {
     if (node === document.body || node.matches('main, [aria-label^="Timeline"], [data-testid="primaryColumn"]')) break;
-    const iso = node.querySelector("time[datetime]")?.getAttribute("datetime");
-    if (iso) {
-      const ms = Date.parse(iso);
-      return Number.isFinite(ms) ? Math.floor(ms / 1000) : undefined;
-    }
-    // A timeline cell is one tweet: stop after it.
+    const t = timeIn(node);
+    if (t !== undefined) return t;
     if (node.matches('[data-testid="cellInnerDiv"]')) break;
   }
   return undefined;
