@@ -465,10 +465,10 @@ function setPillLabel(el: HTMLElement, changePct: number | null, atLossPct: numb
 
 function pillKey(el: HTMLElement): string | undefined {
   const q = el.dataset.q;
-  const tweetId = tweetMeta(el).tweetId;
-  if (!q || !tweetId) return undefined;
+  const meta = tweetMeta(el);
+  if (!q || !meta.tweetId) return undefined;
   const ca = q.startsWith("$") ? tweetCa(el) : undefined;
-  return `${q.toLowerCase()}|${tweetId}|${ca ?? ""}`;
+  return `${q.toLowerCase()}|${meta.tweetId}|${ca ?? ""}|${meta.handle ?? ""}`;
 }
 
 function pumpPills() {
@@ -478,10 +478,10 @@ function pumpPills() {
     const key = el.dataset.labelKey!;
     const known = pillLabels.get(key);
     if (known) { setPillLabel(el, known.changePct, known.atLossPct); continue; }
-    const [q, tweet, ca] = key.split("|");
+    const [q, tweet, ca, handle] = key.split("|");
     pillBusy++;
     Promise.resolve()
-      .then(() => (extensionAlive() ? globalThis.chrome.runtime.sendMessage({ type: "pill", q: el.dataset.q ?? q, tweet, ...(ca ? { ca } : {}) }) : undefined))
+      .then(() => (extensionAlive() ? globalThis.chrome.runtime.sendMessage({ type: "pill", q: el.dataset.q ?? q, tweet, ...(ca ? { ca } : {}), ...(handle ? { handle } : {}) }) : undefined))
       .then((r: PillResult | undefined) => {
         if (!r) return;
         if (!r.ok) { if (/rate limited/i.test(r.error)) pillPausedUntil = Date.now() + 60_000; return; }

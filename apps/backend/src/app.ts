@@ -13,6 +13,7 @@ import { TWEET_URL, fetchTweet, textHash, verifyAuthor } from "./oembed.js";
 import { checkFrontRun, kolPnlUsd, type FrontRunCheck } from "./frontrun.js";
 import { groupCalls, summarize, type CallLog, type CallLogEntry } from "./calllog.js";
 import { toPoolSummary } from "./resolve.js";
+import { authorHint } from "./authorhint.js";
 import { fetchExitLiquidity, type ExitLiquidity } from "./exitliq.js";
 import { HANDLE, TWEET_ID, buildTimeline, parseSignals, snowflakeToUnix, type Timeline } from "./timeline.js";
 
@@ -38,6 +39,17 @@ export function createApp(
   const exitProgress = new TtlCache<ExitLiquidity>(10 * 60_000);
   const pillCache = new TtlCache<any>(5 * 60_000);
   const callLogCache = new TtlCache<CallLog>(3 * 60_000);
+  const symbolCache = new TtlCache<string | null>(6 * 3600_000);
+  // Cashtag without a CA in the tweet: the token this author called before with that symbol.
+  const hintFromAuthor = async (q: string, handle: string, tweetId?: string): Promise<string | undefined> => {
+    if (!q.startsWith("$") || !HANDLE.test(handle)) return undefined;
+    try {
+      return await withTimeout(authorHint(cg(), store, symbolCache, handle, q, tweetId), 2000, "author context");
+    } catch (err) {
+      if (!(err instanceof TimeoutError)) console.warn("[calltrace] author context failed:", err instanceof Error ? err.message : err);
+      return undefined;
+    }
+  };
   // Passive sightings resolve many cashtags; keep their answers longer to spare the API.
   const sightResolveCache = new TtlCache<Resolution | null>(15 * 60_000);
   const sighted = new Set<string>(); // tweet:query pairs already handled by this process
@@ -105,7 +117,10 @@ export function createApp(
     if (!q) return c.json({ error: "missing q" }, 400);
 
     const caParam = c.req.query("ca")?.trim();
-    const hintCa = caParam && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(caParam) ? caParam : undefined;
+    const caHint = caParam && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(caParam) ? caParam : undefined;
+    const hintHandle = (c.req.query("handle") ?? "").trim().replace(/^@/, "");
+    const hintTweet = (c.req.query("tweet") ?? "").trim();
+    const hintCa = caHint ?? await hintFromAuthor(q, hintHandle, TWEET_ID.test(hintTweet) ? hintTweet : undefined);
     const result = await resolveCache.wrap(`resolve:${q.toLowerCase()}:${hintCa ?? ""}`, () => resolveQuery(cg(), q, Date.now(), hintCa));
     if (!result) return c.json({ error: "not found", attribution: ATTRIBUTION }, 404);
     // ambiguous = the UI should show "did you mean" with the alternatives.
@@ -362,7 +377,8 @@ export function createApp(
     const tweetId = (c.req.query("tweet") ?? "").trim();
     if (!SIGHT_QUERY.test(q) || !TWEET_ID.test(tweetId)) return c.json({ error: "expected q and tweet" }, 400);
     const caParam = c.req.query("ca")?.trim();
-    const hintCa = caParam && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(caParam) ? caParam : undefined;
+    const hintCa = (caParam && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(caParam) ? caParam : undefined)
+      ?? await hintFromAuthor(q, (c.req.query("handle") ?? "").trim().replace(/^@/, ""), tweetId);
     const t = snowflakeToUnix(tweetId)!;
     let body: { changePct: number | null; pool?: string };
     try {
@@ -406,13 +422,16 @@ export function createApp(
         return typeof v === "boolean" ? (v ? "1" : "0") : typeof v === "number" || typeof v === "string" ? String(v) : undefined;
       });
       const t = snowflakeToUnix(tweetId)!;
+      // A CA in the same tweet is the hint for its cashtags (same rule as the hover card).
+      const tweetCa = qs.filter((q) => !q.startsWith("$"));
       for (const q of qs) {
         const key = `${tweetId}:${q.toLowerCase()}`;
         if (sighted.has(key)) { skipped++; continue; }
         sighted.add(key);
         if (sighted.size > 20_000) sighted.clear();
         try {
-          const res = await sightResolveCache.wrap(`resolve:${q.toLowerCase()}`, () => resolveQuery(cg(), q));
+          const hint = q.startsWith("$") ? (tweetCa.length === 1 ? tweetCa[0] : await hintFromAuthor(q, handle, tweetId)) : undefined;
+          const res = await sightResolveCache.wrap(`resolve:${q.toLowerCase()}:${hint ?? ""}`, () => resolveQuery(cg(), q, Date.now(), hint));
           if (!res || res.confidence !== "high") { skipped++; continue; }
           await store.upsertCall({
             tweetId, handle, tokenAddress: res.pool.tokenAddress, poolAddress: res.pool.poolAddress,

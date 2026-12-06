@@ -12,6 +12,9 @@ import { CoinGecko } from "../src/coingecko.js";
 import { fetchTweet } from "../src/oembed.js";
 import { resolveQuery } from "../src/resolve.js";
 import { judgeCall, tweetAddresses, tweetCashtags } from "../src/callaudit.js";
+import { authorHint } from "../src/authorhint.js";
+import { TtlCache } from "../src/cache.js";
+import { storeFromEnv } from "../src/store.js";
 
 const url = process.env.SUPABASE_URL?.trim().replace(/\/$/, "");
 const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
@@ -46,6 +49,8 @@ for (const r of rows) byTweet.set(r.tweet_id, [...(byTweet.get(r.tweet_id) ?? []
 console.log(`${rows.length} call(s) in ${byTweet.size} tweet(s)${handle ? ` by @${handle}` : ""}. ${fix ? "FIX mode: WRONG calls will be removed." : "Dry run (add --fix to remove)."}`);
 
 const cg = new CoinGecko();
+const store = storeFromEnv();
+const symbolCache = new TtlCache<string | null>(3600_000);
 const resolveCache = new Map<string, string | null>();
 let wrong = 0;
 let kept = 0;
@@ -58,9 +63,10 @@ for (const [tweetId, calls] of byTweet) {
     continue;
   }
   const cas = tweetAddresses(t.text);
-  const hint = cas.length === 1 ? cas[0] : undefined;
   const resolved: (string | null)[] = [];
   for (const tag of tweetCashtags(t.text)) {
+    // Same rules as the live resolver: the tweet's CA, else the token this author called before.
+    const hint = cas.length === 1 ? cas[0] : await authorHint(cg, store, symbolCache, calls[0].handle, tag, tweetId).catch(() => undefined);
     const k = `${tag}:${hint ?? ""}`;
     if (!resolveCache.has(k)) {
       try {

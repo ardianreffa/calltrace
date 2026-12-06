@@ -88,6 +88,7 @@ chrome.runtime.onMessage.addListener((msg: ResolveRequest | SightingsRequest | S
   if (msg?.type === "pill") {
     const p = new URLSearchParams({ q: String(msg.q ?? ""), tweet: String(msg.tweet ?? "") });
     if (msg.ca && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(msg.ca)) p.set("ca", msg.ca);
+    if (msg.handle && /^[A-Za-z0-9_]{1,15}$/.test(msg.handle)) p.set("handle", msg.handle);
     fetch(`${__CALLTRACE_API__}/pill?${p}`, { signal: AbortSignal.timeout(8_000) })
       .then(async (res) => {
         const body = await res.json().catch(() => ({}));
