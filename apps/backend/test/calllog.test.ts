@@ -46,3 +46,12 @@ describe("GET /calllog", () => {
     expect(calls.filter((c) => c.url.pathname.includes("/pools/multi/"))).toHaveLength(1);
   });
 });
+
+describe("isMajor", () => {
+  it("drops majors, stables and wrapped assets, keeps Solana memecoins", async () => {
+    const { isMajor } = await import("../src/majors.js");
+    for (const s of ["BTC", "$zec", "HYPE", "USDC", "WETH"]) expect(isMajor(s)).toBe(true);
+    expect(isMajor("XYZ", "Wrapped Bitcoin (Wormhole)")).toBe(true);
+    for (const s of ["BONK", "WIF", "Fartcoin", "mihao", "ANSEM", "JUP"]) expect(isMajor(s)).toBe(false);
+  });
+});

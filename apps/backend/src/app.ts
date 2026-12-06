@@ -14,6 +14,7 @@ import { checkFrontRun, kolPnlUsd, type FrontRunCheck } from "./frontrun.js";
 import { groupCalls, summarize, type CallLog, type CallLogEntry } from "./calllog.js";
 import { toPoolSummary } from "./resolve.js";
 import { authorHint } from "./authorhint.js";
+import { isMajor } from "./majors.js";
 import { fetchExitLiquidity, type ExitLiquidity } from "./exitliq.js";
 import { HANDLE, TWEET_ID, buildTimeline, parseSignals, snowflakeToUnix, type Timeline } from "./timeline.js";
 
@@ -38,7 +39,8 @@ export function createApp(
   // Best finished window so far for a lookup still running, so a timeout can show it.
   const exitProgress = new TtlCache<ExitLiquidity>(10 * 60_000);
   const pillCache = new TtlCache<any>(5 * 60_000);
-  const callLogCache = new TtlCache<CallLog>(3 * 60_000);
+  // Short: a cleanup (calls:audit) or new sightings should show up on the next open.
+  const callLogCache = new TtlCache<CallLog>(30_000);
   const symbolCache = new TtlCache<string | null>(6 * 3600_000);
   // Cashtag without a CA in the tweet: the token this author called before with that symbol.
   const hintFromAuthor = async (q: string, handle: string, tweetId?: string): Promise<string | undefined> => {
@@ -362,7 +364,8 @@ export function createApp(
           frontRun,
         };
       }));
-      return summarize(handle, entries, wallets.length > 0);
+      // Majors and wrapped assets mentioned in passing are not memecoin calls.
+      return summarize(handle, entries.filter((e) => !isMajor(e.symbol)), wallets.length > 0);
     });
     // A log with unfinished checks is kept only briefly, so the next open has them.
     if (log.calls.some((e) => e.frontRun === "pending")) callLogCache.set(`log:${handle.toLowerCase()}`, log, 15_000);
@@ -384,7 +387,7 @@ export function createApp(
     try {
       body = await pillCache.wrap(`pill:${q.toLowerCase()}:${hintCa ?? ""}:${tweetId}`, async () => {
       const result = await resolveCache.wrap(`resolve:${q.toLowerCase()}:${hintCa ?? ""}`, () => resolveQuery(cg(), q, Date.now(), hintCa));
-      if (!result || result.confidence !== "high") return { changePct: null };
+      if (!result || result.confidence !== "high" || isMajor(result.pool.name.split(" / ")[0])) return { changePct: null };
       const since = await withTimeout(sinceCache.wrap(`since:${result.pool.poolAddress}:${Math.floor(t / 60)}`, () => sinceTweet(cg(), result.pool.poolAddress, t, result.pool.priceUsd)), PART_MS.since, "price history");
       return { changePct: since?.changePct ?? null, pool: result.pool.poolAddress };
       });
@@ -432,7 +435,7 @@ export function createApp(
         try {
           const hint = q.startsWith("$") ? (tweetCa.length === 1 ? tweetCa[0] : await hintFromAuthor(q, handle, tweetId)) : undefined;
           const res = await sightResolveCache.wrap(`resolve:${q.toLowerCase()}:${hint ?? ""}`, () => resolveQuery(cg(), q, Date.now(), hint));
-          if (!res || res.confidence !== "high") { skipped++; continue; }
+          if (!res || res.confidence !== "high" || isMajor(res.pool.name.split(" / ")[0])) { skipped++; continue; }
           await store.upsertCall({
             tweetId, handle, tokenAddress: res.pool.tokenAddress, poolAddress: res.pool.poolAddress,
             tweetedAt: new Date(t * 1000).toISOString(), priceAtTweet: null, source: "sighting", ...signals,
