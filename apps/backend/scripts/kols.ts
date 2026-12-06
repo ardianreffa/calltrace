@@ -28,7 +28,9 @@ if (key.startsWith("eyJ")) headers.Authorization = `Bearer ${key}`;
 async function rest(path: string, init: RequestInit = {}) {
   const res = await fetch(`${url}/rest/v1/${path}`, { ...init, headers: { ...headers, ...(init.headers as Record<string, string>) } });
   if (!res.ok) throw new Error(`supabase ${res.status}: ${(await res.text()).slice(0, 200)}`);
-  return res.status === 204 ? null : res.json();
+  // Inserts with "return=minimal" answer 201 with an empty body.
+  const text = await res.text();
+  return text ? JSON.parse(text) : null;
 }
 
 async function seed(file: string) {
