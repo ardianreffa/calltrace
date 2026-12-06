@@ -26,7 +26,8 @@ describe("GET /resolve", () => {
     expect(body.imageUrl).toBe("https://assets.coingecko.com/coins/images/33566/small/wif.png");
     expect(body.pool).toMatchObject({ change24hPct: -19.47, volume24hUsd: 8400000, marketCapUsd: 109100000, fdvUsd: 109200000 });
     expect(body.ambiguous).toBe(false);
-    expect(body.alternatives.map((p: any) => p.tokenAddress)).toContain("CaPnzdWpN7NJyEAZV2umZd1Pp5xfEbqMYxRwJaL7pump");
+    // The pump.fun copycat "wif" has dust liquidity: not offered as an alternative.
+    expect(body.alternatives.map((p: any) => p.tokenAddress)).not.toContain("CaPnzdWpN7NJyEAZV2umZd1Pp5xfEbqMYxRwJaL7pump");
     expect(body.attribution).toBe("Data by CoinGecko API");
   });
 

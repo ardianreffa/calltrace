@@ -2,7 +2,7 @@
 // white light grotesk type, small mono labels. Pure render helpers; behaviour lives in content.ts.
 
 import { age, shortDate, usd } from "./format";
-import type { FrontRunCheck, PoolSummary, SinceTweet, Timeline, TimelineEntry, TokenSafety } from "./types";
+import type { FrontRunCheck, PoolSummary, SinceTweet, Timeline, TimelineEntry, TokenSafety, FirstBuyers } from "./types";
 
 export const ATTRIBUTION = "Data by CoinGecko API";
 
@@ -157,6 +157,9 @@ export const CARD_CSS = `
   .brand:hover .grip,.card.dragging .grip{color:#A6E05A;background:rgba(141,198,63,.12)}
   .details .axis{display:flex;margin:5px 0 0;font-size:8.5px}
   button:focus{outline:none} button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid #A6E05A;outline-offset:2px}
+  .row.fb .wl{display:flex;align-items:center;gap:6px;min-width:0} .row.fb a.h{flex:none;font:400 12.5px ${MONO};letter-spacing:0}
+  .kol{font:500 9px ${MONO};text-transform:uppercase;letter-spacing:.05em;padding:2px 5px;border-radius:3px;background:rgba(245,184,61,.14);color:#F5B83D;border:1px solid rgba(245,184,61,.5)}
+  .row.fb .p a{font-size:12.5px}
   .ca{white-space:nowrap} .price .d{gap:5px;font-size:9px;white-space:nowrap} .price .d span{white-space:nowrap}
 `;
 
@@ -288,6 +291,33 @@ export function firstCallerHtml(tl: Timeline | null, poolCreatedAt: string | nul
   const top = tl.topRecent ?? null;
   return `<div class="fc"><div class="hd mono"><span>Callers 24h <b>${tl.recent24h}</b></span>${top ? "<span>Most viewed</span>" : `<span class="mut">quiet</span>`}</div>
     ${top ? callerRow(top, { extra: views(top.views) }) : ""}</div>`;
+}
+
+const SOLANA_ADDR = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
+const SOLANA_TX = /^[1-9A-HJ-NP-Za-km-z]{64,90}$/;
+
+function sinceLaunch(sec: number): string {
+  return sec < 60 ? `+${sec}s` : sec < 3600 ? `+${Math.round(sec / 60)}m` : `+${Math.round(sec / 3600)}h`;
+}
+
+// Details: the first wallets that bought in the pool after launch (on-chain, Solscan links).
+export function firstBuyersHtml(fb: FirstBuyers | null, error: string | null): string {
+  const hd = (right: string) => `<div class="hd mono"><span>First buyers on-chain</span><span>${right}</span></div>`;
+  if (!fb) return error ? `<div class="sec">${hd("")}<div class="line mut">Unavailable (${escapeHtml(error)})</div></div>` : "";
+  if (fb.buyers.length === 0) return `<div class="sec">${hd("")}<div class="line mut">No buys found in the first ${fb.windowMinutes} min after launch</div></div>`;
+  const rows = fb.buyers.map((b, i) => {
+    const w = SOLANA_ADDR.test(b.wallet)
+      ? `<a class="h" href="https://solscan.io/account/${b.wallet}" target="_blank" rel="noopener" title="Wallet on Solscan">${escapeHtml(shortAddr(b.wallet))}</a>`
+      : `<span class="h">${escapeHtml(shortAddr(b.wallet))}</span>`;
+    const safeSrc = b.kolSourceUrl && /^https:\/\//i.test(b.kolSourceUrl) ? b.kolSourceUrl : null;
+    const kol = b.kolHandle
+      ? (safeSrc ? `<a class="kol" href="${escapeHtml(safeSrc)}" target="_blank" rel="noopener" title="Public source for this wallet">@${escapeHtml(b.kolHandle)}</a>` : `<span class="kol">@${escapeHtml(b.kolHandle)}</span>`)
+      : "";
+    const tx = SOLANA_TX.test(b.tx) ? `<a href="https://solscan.io/tx/${b.tx}" target="_blank" rel="noopener" title="Buy transaction on Solscan">${usd(b.usd)} ↗</a>` : usd(b.usd);
+    return `<div class="row fb"><span class="n">${two(i + 1)}</span><div class="who"><div class="wl">${w}${kol}</div><div class="m">${sinceLaunch(b.secondsAfterLaunch)} after launch</div></div><span class="p">${tx}</span></div>`;
+  }).join("");
+  const snipe = fb.firstMinuteBuyers > 0 ? `<b>${fb.firstMinuteBuyers}</b> in 1st min` : "";
+  return `<div class="sec">${hd(snipe)}${rows}${fb.partial ? `<div class="line mut">Busy launch: list may be incomplete.</div>` : ""}</div>`;
 }
 
 // Details: holder concentration and mint/freeze authority, when CoinGecko has them.

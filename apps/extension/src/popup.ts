@@ -5,12 +5,17 @@ declare const __CALLTRACE_VERSION__: string;
 const statusEl = document.getElementById("status")!;
 document.getElementById("version")!.textContent = `v${__CALLTRACE_VERSION__} · ${__CALLTRACE_API__}`;
 
+const statusRow = document.getElementById("statusRow")!;
+const setStatus = (text: string, cls: "ok" | "warn" | "bad") => { statusEl.textContent = text; statusRow.className = `status ${cls}`; };
+
 fetch(`${__CALLTRACE_API__}/health`)
   .then((r) => r.json())
   .then((h) => {
-    statusEl.textContent = h.ok ? (h.cgKeyConfigured ? "Backend OK" : "Backend up, CG_KEY missing") : "Backend error";
+    if (!h.ok) setStatus("Backend error", "bad");
+    else if (!h.cgKeyConfigured) setStatus("Backend up, CG_KEY missing", "warn");
+    else setStatus("Backend OK", "ok");
   })
-  .catch(() => { statusEl.textContent = "Backend not reachable (is it running?)"; });
+  .catch(() => setStatus("Backend not reachable (is it running?)", "bad"));
 
 export {};
 

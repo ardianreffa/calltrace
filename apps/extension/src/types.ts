@@ -25,6 +25,8 @@ export interface Resolved {
   sinceTweetError?: string | null;
   imageUrl?: string | null;
   safety?: TokenSafety | null;
+  firstBuyers?: FirstBuyers | null;
+  firstBuyersError?: string | null;
   timeline?: Timeline | null;
   timelineError?: string | null;
   recordSkipped?: string | null;
@@ -40,6 +42,21 @@ export interface TokenSafety {
   mintAuthority: "revoked" | "active" | null;
   freezeAuthority: "revoked" | "active" | null;
   updatedAt: string | null;
+}
+export interface FirstBuyer {
+  wallet: string;
+  tx: string;
+  at: string;
+  usd: number | null;
+  secondsAfterLaunch: number;
+  kolHandle: string | null;
+  kolSourceUrl: string | null;
+}
+export interface FirstBuyers {
+  windowMinutes: number;
+  buyers: FirstBuyer[];
+  firstMinuteBuyers: number;
+  partial: boolean;
 }
 export type ResolveResult = Resolved | { ok: false; error: string };
 export interface ResolveRequest { type: "resolve"; q: string; t?: number; tweet?: string; handle?: string; signals?: TweetSignals }

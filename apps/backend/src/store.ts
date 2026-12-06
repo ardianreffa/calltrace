@@ -23,6 +23,8 @@ import type { KolWallet } from "./frontrun.js";
 export interface CallStore {
   kind: "supabase" | "memory";
   kolWallets(handle: string): Promise<KolWallet[]>;
+  // Known KOL wallets among these addresses (to tag on-chain first buyers).
+  kolByWallets(wallets: string[]): Promise<KolWallet[]>;
   upsertCall(call: CallRecord): Promise<void>;
   callsForToken(tokenAddress: string, limit: number): Promise<CallRecord[]>;
   // Fill in the price at tweet time for a call recorded without one (passive sightings).
@@ -37,6 +39,9 @@ export class MemoryStore implements CallStore {
   constructor(private wallets: KolWallet[] = []) {}
   async kolWallets(handle: string) {
     return this.wallets.filter((w) => w.handle.toLowerCase() === handle.toLowerCase());
+  }
+  async kolByWallets(wallets: string[]) {
+    return this.wallets.filter((w) => wallets.includes(w.wallet));
   }
   async upsertCall(call: CallRecord) {
     const key = `${call.tweetId}:${call.tokenAddress}`;
@@ -154,6 +159,15 @@ export class SupabaseStore implements CallStore {
     // Handles are case-insensitive on X; ilike without wildcards is a case-insensitive equals.
     const safe = handle.replace(/[^A-Za-z0-9_]/g, "");
     const q = new URLSearchParams({ select: "handle,wallet,source_url", handle: `ilike.${safe}`, limit: "5" });
+    const res = await this.fetchImpl(`${this.url}/rest/v1/kol_wallets?${q}`, { headers: this.headers() });
+    if (!res.ok) throw new Error(`supabase kol_wallets ${res.status}: ${(await res.text()).slice(0, 160)}`);
+    return ((await res.json()) as any[]).map((r) => ({ handle: r.handle, wallet: r.wallet, sourceUrl: r.source_url }));
+  }
+
+  async kolByWallets(wallets: string[]): Promise<KolWallet[]> {
+    const safe = wallets.filter((w) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(w));
+    if (safe.length === 0) return [];
+    const q = new URLSearchParams({ select: "handle,wallet,source_url", wallet: `in.(${safe.join(",")})`, limit: "20" });
     const res = await this.fetchImpl(`${this.url}/rest/v1/kol_wallets?${q}`, { headers: this.headers() });
     if (!res.ok) throw new Error(`supabase kol_wallets ${res.status}: ${(await res.text()).slice(0, 160)}`);
     return ((await res.json()) as any[]).map((r) => ({ handle: r.handle, wallet: r.wallet, sourceUrl: r.source_url }));

@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { ATTRIBUTION, CoinGecko, CoinGeckoError } from "./coingecko.js";
 import { TtlCache } from "./cache.js";
+import { fetchFirstBuyers, type FirstBuyers } from "./firstbuyers.js";
 import { logoFrom, toSafety, type TokenSafety } from "./tokeninfo.js";
 import { normSymbol, resolveQuery, type Resolution } from "./resolve.js";
 import { sinceTweet, type SinceTweet } from "./history.js";
@@ -24,6 +25,8 @@ export function createApp(
   const sinceCache = new TtlCache<SinceTweet | null>(60_000);
   const logoCache = new TtlCache<string | null>(3_600_000);
   const infoCache = new TtlCache<any>(600_000);
+  const firstBuyersCache = new TtlCache<FirstBuyers>(24 * 3600_000);
+  const firstBuyersFailed = new TtlCache<string>(10 * 60_000);
   const frontRunCache = new TtlCache<FrontRunCheck>(300_000);
   // Passive sightings resolve many cashtags; keep their answers longer to spare the API.
   const sightResolveCache = new TtlCache<Resolution | null>(15 * 60_000);
@@ -171,9 +174,39 @@ export function createApp(
       }
     }
 
+    // On-chain first buyers of the main pool (launch never changes, so cache for a day).
+    let firstBuyers: FirstBuyers | null = null;
+    let firstBuyersError: string | null = null;
+    const fbFailed = firstBuyersFailed.get(`fb:${result.pool.poolAddress}`);
+    if (fbFailed) firstBuyersError = fbFailed;
+    else if (result.pool.poolCreatedAt) {
+      try {
+        const pool = result.pool;
+        firstBuyers = await firstBuyersCache.wrap(`fb:${pool.poolAddress}`, async () => {
+          const fb = await fetchFirstBuyers(cg(), pool.poolAddress, pool.tokenAddress, pool.poolCreatedAt!);
+          // Tag known KOL wallets (best effort).
+          try {
+            const kols = await store.kolByWallets(fb.buyers.map((b) => b.wallet));
+            for (const b of fb.buyers) {
+              const k = kols.find((x) => x.wallet === b.wallet);
+              if (k) { b.kolHandle = k.handle; b.kolSourceUrl = k.sourceUrl; }
+            }
+          } catch (err) {
+            console.error("[calltrace] kol lookup failed:", err instanceof Error ? err.message : err);
+          }
+          return fb;
+        });
+      } catch (err) {
+        firstBuyersError = err instanceof CoinGeckoError ? `CoinGecko ${err.status ?? "error"} on pool trades` : err instanceof Error ? err.message : "first buyers unavailable";
+        console.error("[calltrace] first buyers failed:", firstBuyersError);
+        // Do not hammer CoinGecko on every hover of a pool that fails (old pool, plan limits).
+        firstBuyersFailed.set(`fb:${result.pool.poolAddress}`, firstBuyersError);
+      }
+    }
+
     // Why a call was not recorded, so the card can say so instead of hiding the section.
     const recordSkipped = validTweet ? null : tweetId || handle ? "invalid tweet id or handle" : "no tweet link sent";
-    return c.json({ ...result, ambiguous, sinceTweet: since, sinceTweetError, imageUrl, safety, coingeckoUrl, timeline, timelineError, recordSkipped, frontRun, frontRunError, attribution: ATTRIBUTION });
+    return c.json({ ...result, ambiguous, sinceTweet: since, sinceTweetError, imageUrl, safety, firstBuyers, firstBuyersError, coingeckoUrl, timeline, timelineError, recordSkipped, frontRun, frontRunError, attribution: ATTRIBUTION });
   });
 
   // POST /sightings {items:[{tweet, handle, qs:["$WIF"|mint], signals:{reply,tags,views,th}}]}

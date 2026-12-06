@@ -38,3 +38,24 @@ describe("card helpers", () => {
     expect(html).toContain("at $4.20");
   });
 });
+
+import { firstBuyersHtml } from "../src/card";
+describe("first buyers", () => {
+  const W = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
+  const TX = "5".repeat(88);
+  it("lists wallets with Solscan links, tags a known KOL and counts first-minute buyers", () => {
+    const html = firstBuyersHtml({ windowMinutes: 10, partial: false, firstMinuteBuyers: 3, buyers: [
+      { wallet: W, tx: TX, at: "", usd: 340, secondsAfterLaunch: 5, kolHandle: "bigkol", kolSourceUrl: "https://kolscan.io/account/x" },
+    ] }, null);
+    expect(html).toContain(`https://solscan.io/account/${W}`);
+    expect(html).toContain(`https://solscan.io/tx/${TX}`);
+    expect(html).toContain("@bigkol");
+    expect(html).toContain("+5s after launch");
+    expect(html).toContain("<b>3</b> in 1st min");
+  });
+  it("explains empty and failed lookups", () => {
+    expect(firstBuyersHtml({ windowMinutes: 60, partial: false, firstMinuteBuyers: 0, buyers: [] }, null)).toContain("No buys found in the first 60 min");
+    expect(firstBuyersHtml(null, "CoinGecko 403 on pool trades")).toContain("Unavailable (CoinGecko 403 on pool trades)");
+    expect(firstBuyersHtml(null, null)).toBe("");
+  });
+});

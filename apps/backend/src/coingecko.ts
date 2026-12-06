@@ -84,6 +84,11 @@ export class CoinGecko {
     });
   }
 
+  // Trades of a pool between two times (ISO "YYYY-MM-DDTHH:MM", max 30 days). Analyst plan.
+  poolTradesRange(pool: string, opts: { from: string; to: string; cursor?: string; perPage?: number }, network = "solana") {
+    return this.get(`/onchain/networks/${network}/pools/${pool}/trades/range`, { from: opts.from, to: opts.to, cursor: opts.cursor, per_page: opts.perPage });
+  }
+
   poolTrades(pool: string, network = "solana") {
     return this.get(`/onchain/networks/${network}/pools/${pool}/trades`);
   }

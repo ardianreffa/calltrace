@@ -125,7 +125,8 @@ export async function resolveQuery(cg: CoinGecko, q: string, now = Date.now()): 
   if (listed) {
     const pool = deepestPool((await cg.tokenPools(listed.mint)).data ?? []);
     if (pool) {
-      const alternatives = candidates.filter((p) => p.tokenAddress !== listed.mint).slice(0, 3);
+      // "Did you mean" only lists real alternatives, not dust copycats (same floor as the fallback).
+      const alternatives = candidates.filter((p) => p.tokenAddress !== listed.mint && passesFloor(p, now)).slice(0, 3);
       return { pool, confidence: "high", source: "coingecko_listing", coinId: listed.id, alternatives };
     }
   }

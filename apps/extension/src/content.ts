@@ -1,7 +1,7 @@
 // Content script on x.com: marks cashtags / contract addresses and shows a hover card.
 import { extractAddresses, extractCashtags } from "./extract";
 import { shortDate } from "./format";
-import { CARD_CSS, badgesHtml, brandHtml, callersHtml, chartHtml, detailsToggleHtml, earlierHtml, escapeHtml, firstCallerHtml, footHtml, frontRunHtml, heroHtml, messageHtml, poolHtml, safetyHtml, statsHtml, tokenHtml } from "./card";
+import { CARD_CSS, badgesHtml, brandHtml, callersHtml, chartHtml, detailsToggleHtml, earlierHtml, escapeHtml, firstBuyersHtml, firstCallerHtml, footHtml, frontRunHtml, heroHtml, messageHtml, poolHtml, safetyHtml, statsHtml, tokenHtml } from "./card";
 import type { ResolveResult, SightingItem, SubmitResult, TweetSignals } from "./types";
 
 // One shadow-DOM host so X's CSS cannot touch the card.
@@ -252,6 +252,7 @@ async function showCard(q: string, anchor: Element, refresh = false, flash = "")
     <div class="details">
       ${st ? chartHtml(st.path ?? [], st.peakSinceTweet) : ""}
       ${callersHtml(tl, res.timelineError ?? null, res.recordSkipped ?? null).replace(/<\/div>$/, `${earlierHtml()}</div>`)}
+      ${firstBuyersHtml(res.firstBuyers ?? null, res.firstBuyersError ?? null)}
       ${frontRunHtml(res.frontRun ?? null)}
       ${safetyHtml(res.safety ?? null)}
       ${poolHtml(p)}

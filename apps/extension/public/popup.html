@@ -1,17 +1,84 @@
 <!doctype html>
 <html>
   <head><meta charset="utf-8" /><title>Calltrace</title>
-    <style>body{font:13px system-ui,sans-serif;width:340px;margin:12px}small{color:#666}#status{font-weight:600}</style>
+    <style>
+      @font-face{font-family:"CT Inter Tight";font-weight:300;src:url(fonts/inter-tight-latin-300-normal.woff2) format("woff2")}
+      @font-face{font-family:"CT Inter Tight";font-weight:400;src:url(fonts/inter-tight-latin-400-normal.woff2) format("woff2")}
+      @font-face{font-family:"CT Inter Tight";font-weight:500;src:url(fonts/inter-tight-latin-500-normal.woff2) format("woff2")}
+      @font-face{font-family:"CT JetBrains Mono";font-weight:400;src:url(fonts/jetbrains-mono-latin-400-normal.woff2) format("woff2")}
+      @font-face{font-family:"CT JetBrains Mono";font-weight:500;src:url(fonts/jetbrains-mono-latin-500-normal.woff2) format("woff2")}
+      :root{--g:#A6E05A;--g2:#8DC63F;--mono:"CT JetBrains Mono",ui-monospace,Menlo,monospace}
+      *{box-sizing:border-box}
+      body{margin:0;width:340px;background:#050605;color:#fff;font:400 13px/1.45 "CT Inter Tight","Helvetica Neue",Helvetica,Arial,sans-serif;-webkit-font-smoothing:antialiased}
+      .wrap{position:relative;overflow:hidden;padding:16px 16px 0}
+      .glow{position:absolute;left:-40px;right:-40px;top:-150px;height:240px;pointer-events:none;background:radial-gradient(50% 50% at 50% 50%,rgba(141,198,63,.42),rgba(141,198,63,0) 70%)}
+      .mono{font-family:var(--mono);text-transform:uppercase;letter-spacing:.08em}
+      .brand{position:relative;display:flex;align-items:center;justify-content:space-between}
+      .brand .l{display:flex;align-items:center;gap:8px}
+      .mark{display:inline-flex;align-items:center;justify-content:center;width:22px;height:22px;border-radius:5px;background:var(--g2)}
+      .name{font:500 11px/1 var(--mono);letter-spacing:.1em}
+      .chain{font:500 9.5px/1 var(--mono);letter-spacing:.08em;padding:5px 7px;border:1px solid rgba(255,255,255,.22);border-radius:5px;color:rgba(255,255,255,.85)}
+      .ver{position:relative;margin-top:14px;font-size:9.5px;color:rgba(255,255,255,.55);word-break:break-all}
+      .status{position:relative;display:flex;align-items:center;gap:8px;margin-top:8px;font-size:15px;font-weight:300;letter-spacing:-.01em}
+      .dot{width:9px;height:9px;border-radius:50%;background:rgba(255,255,255,.35);flex:none}
+      .status.ok .dot{background:var(--g);box-shadow:0 0 0 3px rgba(166,224,90,.18),0 0 10px rgba(166,224,90,.6)}
+      .status.warn .dot{background:#F5B83D;box-shadow:0 0 0 3px rgba(245,184,61,.18)}
+      .status.bad .dot{background:#FF8A75;box-shadow:0 0 0 3px rgba(255,138,117,.18)}
+      .sec{position:relative;margin-top:16px;padding-top:14px;border-top:1px solid rgba(255,255,255,.1)}
+      .hd{font-size:9.5px;color:rgba(255,255,255,.55)}
+      .how{margin-top:8px;font-size:13px;color:rgba(255,255,255,.85)}
+      .pill{display:inline-flex;align-items:center;gap:4px;padding:2px 6px;border-radius:999px;border:1px solid var(--g2);background:#000;color:var(--g);font:500 9.5px/1.2 var(--mono);letter-spacing:.06em;vertical-align:1px}
+      .toggle{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-top:8px;cursor:pointer}
+      .toggle .t{font-size:13px}
+      .toggle small{display:block;margin-top:4px;font-size:11px;color:rgba(255,255,255,.58)}
+      .switch{position:relative;flex:none;width:36px;height:20px;margin-top:1px}
+      .switch input{position:absolute;opacity:0;width:100%;height:100%;margin:0;cursor:pointer}
+      .switch .tr{position:absolute;inset:0;border-radius:999px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.22);transition:background .15s,border-color .15s}
+      .switch .th{position:absolute;top:3px;left:3px;width:14px;height:14px;border-radius:50%;background:#fff;transition:transform .15s}
+      .switch input:checked~.tr{background:var(--g2);border-color:var(--g2)}
+      .switch input:checked~.th{transform:translateX(16px);background:#050605}
+      .switch input:focus-visible~.tr{outline:2px solid var(--g);outline-offset:2px}
+      button{margin-top:8px;width:100%;padding:8px 0;border:1px solid rgba(141,198,63,.4);border-radius:6px;background:rgba(141,198,63,.07);color:var(--g);font:500 10px var(--mono);letter-spacing:.08em;text-transform:uppercase;cursor:pointer}
+      button:hover{background:rgba(141,198,63,.15);border-color:var(--g)}
+      button:focus{outline:none} button:focus-visible{outline:2px solid var(--g);outline-offset:2px}
+      pre{margin:8px 0 0;white-space:pre-wrap;word-break:break-all;font:400 10px/1.4 var(--mono);color:rgba(255,255,255,.75);max-height:240px;overflow:auto}
+      pre:empty{display:none}
+      .foot{position:relative;display:flex;justify-content:space-between;align-items:center;margin:16px -16px 0;padding:11px 16px 12px;border-top:1px solid rgba(255,255,255,.1)}
+      .foot span{font:400 9px var(--mono);letter-spacing:.06em;text-transform:uppercase;color:rgba(255,255,255,.55)}
+      .foot a{color:var(--g);font-size:11.5px;text-decoration:none} .foot a:hover{text-decoration:underline}
+    </style>
   </head>
   <body>
-    <strong>Calltrace</strong> <small id="version"></small>
-    <p id="status">Checking backend…</p>
-    <p>On X, hover the blue <b>Trace</b> pill next to a $cashtag or contract address.</p>
-    <label style="display:block;margin:8px 0"><input type="checkbox" id="sighting" checked /> Help build first-caller history
-      <br /><small>Sends the tweet id, handle and $cashtags of public tweets you scroll past. Nothing else.</small></label>
-    <button id="diagnose">Diagnose this tab</button>
-    <pre id="diag" style="white-space:pre-wrap;word-break:break-all;font-size:10px;max-height:300px;overflow:auto"></pre>
-    <small>Data by CoinGecko API</small>
+    <div class="wrap">
+      <div class="glow"></div>
+      <div class="brand">
+        <div class="l"><span class="mark" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#050605" stroke-width="2.6"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/></svg></span><span class="name">CALLTRACE</span></div>
+        <span class="chain">SOLANA</span>
+      </div>
+      <div class="ver mono" id="version"></div>
+      <div class="status" id="statusRow"><span class="dot" aria-hidden="true"></span><span id="status">Checking backend…</span></div>
+
+      <div class="sec">
+        <div class="hd mono">How to use</div>
+        <div class="how">On X, hover the <span class="pill">◎ TRACE</span> pill next to a $cashtag or contract address. Drag the card by its top handle; click the pin to keep it open.</div>
+      </div>
+
+      <div class="sec">
+        <label class="toggle" for="sighting">
+          <span><span class="t">Help build first-caller history</span>
+            <small>Sends the tweet id, handle and $cashtags of public tweets you scroll past. Nothing else.</small></span>
+          <span class="switch"><input type="checkbox" id="sighting" checked /><span class="tr"></span><span class="th"></span></span>
+        </label>
+      </div>
+
+      <div class="sec">
+        <div class="hd mono">Troubleshoot</div>
+        <button id="diagnose" type="button">Diagnose this tab</button>
+        <pre id="diag"></pre>
+      </div>
+
+      <div class="foot"><span>Data by CoinGecko API</span><a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">coingecko.com ↗</a></div>
+    </div>
     <script src="popup.js" type="module"></script>
   </body>
 </html>
