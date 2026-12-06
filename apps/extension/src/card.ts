@@ -103,7 +103,7 @@ export const CARD_CSS = `
   .badge b{font-weight:500;color:#fff} .badge.late{background:#F5B83D;border-color:#F5B83D;color:#1A1204} .badge.late b{color:#1A1204}
   .badge.early{background:#A6E05A;border-color:#A6E05A;color:#050605} .badge.early b{color:#050605}
   .badge.warn{border-color:rgba(245,184,61,.6);color:#F5B83D;background:rgba(245,184,61,.1)} .badge.ok{border-color:rgba(166,224,90,.5);color:#A6E05A}
-  .chart{margin-top:8px} .bars{height:46px;padding-top:16px} .peak{top:-3px;padding:3px 5px;font-size:9px}
+  .chart{margin-top:8px} .bars{height:64px;padding-top:19px} .peak{top:0;padding:3px 5px;font-size:9px}
   .axis{display:none}
   .stats{display:flex;margin:10px 14px 0;border-top:1px solid rgba(255,255,255,.1);border-bottom:1px solid rgba(255,255,255,.1)}
   .stats>div{flex:1;min-width:0;padding:7px 0 7px 8px;border-bottom:0;border-left:1px solid rgba(255,255,255,.1)} .stats>div:first-child{padding-left:0;border-left:0}
@@ -166,7 +166,7 @@ function chartHtml(path: number[], peak: number | null): string {
   const hi = Math.max(...path);
   const span = hi - lo || hi || 1;
   const peakIdx = path.indexOf(hi);
-  const bars = path.map((v, i) => `<span${i === peakIdx ? ' class="pk"' : ""} style="height:${Math.round(6 + ((v - lo) / span) * 50)}px"></span>`).join("");
+  const bars = path.map((v, i) => `<span${i === peakIdx ? ' class="pk"' : ""} style="height:${Math.round(12 + ((v - lo) / span) * 88)}%"></span>`).join("");
   const left = (((peakIdx + 0.5) / path.length) * 100).toFixed(1);
   const tag = peak !== null ? `<div class="peak" style="left:clamp(40px,${left}%,calc(100% - 40px))">▲ Peak ${usd(peak)}</div>` : "";
   return `<div class="chart">${tag}<div class="bars" role="img" aria-label="Price since the tweet">${bars}</div>
@@ -209,9 +209,9 @@ export function badgesHtml(tl: Timeline | null, fr: FrontRunCheck | null, frErro
     const who = `@${fr.handle}`;
     if (fr.status === "indication" || fr.status === "bought_before") out.push(`<span class="badge warn" title="See the front-run box below">⚠ Front-run</span>`);
     else if (fr.status === "no_trades") out.push(`<span class="badge ok" title="${escapeHtml(`${who}'s listed wallet did not trade this token within 72h`)}">Front-run: clean</span>`);
-    else out.push(`<span class="badge" title="${escapeHtml(`No public wallet on file for ${who}`)}">No wallet on file</span>`);
+    else out.push(`<span class="badge" title="${escapeHtml(`No public wallet on file for ${who}`)}">Front-run: no wallet</span>`);
   } else if (frError) {
-    out.push(`<span class="badge" title="${escapeHtml(frError)}">Front-run n/a</span>`);
+    out.push(`<span class="badge" title="${escapeHtml(frError)}">Front-run: n/a</span>`);
   }
   return out.join("");
 }
