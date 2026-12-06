@@ -1,7 +1,7 @@
 // Content script on x.com: marks cashtags / contract addresses and shows a hover card.
 import { extractAddresses, extractCashtags } from "./extract";
 import { shortDate } from "./format";
-import { CARD_CSS, brandHtml, callersHtml, earlierHtml, escapeHtml, footHtml, frontRunHtml, heroHtml, messageHtml, statsHtml, tokenHtml } from "./card";
+import { CARD_CSS, badgesHtml, brandHtml, callersHtml, earlierHtml, escapeHtml, footHtml, frontRunHtml, heroHtml, messageHtml, statsHtml, tokenHtml } from "./card";
 import type { ResolveResult, SightingItem, SubmitResult, TweetSignals } from "./types";
 
 // One shadow-DOM host so X's CSS cannot touch the card.
@@ -168,6 +168,11 @@ async function showCard(q: string, anchor: Element, refresh = false, flash = "")
     const msg = res.error === "not found" ? `No Solana pool found for ${escapeHtml(q)}` : `Could not load ${escapeHtml(q)}: ${escapeHtml(res.error)}`;
     card.innerHTML = messageHtml(msg, pinned);
     wirePin();
+  card.querySelector(".info")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    card.querySelector(".note")?.classList.toggle("show");
+  });
     placeCard(anchor);
     return;
   }
@@ -177,10 +182,10 @@ async function showCard(q: string, anchor: Element, refresh = false, flash = "")
     <div class="top"><div class="glow"></div>${brandHtml(pinned)}${tokenHtml(p, symbol, res.imageUrl ?? null)}
       ${res.ambiguous ? `<div class="amb">Unverified match. Other tokens use this ticker: ${res.alternatives.map((a) => escapeHtml(a.name)).join(", ") || "none listed"}</div>` : ""}
     </div>
-    ${heroHtml(res.sinceTweet ?? null, res.sinceTweetError ?? (t === undefined ? "tweet time not found on the page" : null))}
+    ${heroHtml(res.sinceTweet ?? null, res.sinceTweetError ?? (t === undefined ? "tweet time not found on the page" : null), badgesHtml(res.timeline ?? null, res.frontRun ?? null, res.frontRunError ?? null))}
     ${statsHtml(p)}
     ${callersHtml(res.timeline ?? null, res.timelineError ?? null, res.recordSkipped ?? null).replace(/<\/div>$/, `${earlierHtml()}</div>`)}
-    ${frontRunHtml(res.frontRun ?? null, res.frontRunError ?? null)}
+    ${frontRunHtml(res.frontRun ?? null)}
     ${footHtml(res.coingeckoUrl)}`;
   wirePin();
   card.querySelector<HTMLImageElement>("img.logo")?.addEventListener("error", (e) => {

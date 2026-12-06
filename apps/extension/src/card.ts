@@ -91,6 +91,35 @@ export const CARD_CSS = `
   .foot{display:flex;justify-content:space-between;align-items:center;padding:12px 16px 14px;border-top:1px solid rgba(255,255,255,.1)}
   .foot a{font-size:12.5px} .foot .attr{font:400 9.5px ${MONO};letter-spacing:.04em;color:rgba(255,255,255,.55);text-transform:uppercase}
   .msgcard{padding:16px} .msgcard .attr{margin-top:10px;font:400 9.5px ${MONO};letter-spacing:.04em;color:rgba(255,255,255,.55);text-transform:uppercase}
+  /* Compact single view (v0.8.1): one glance, no tabs. */
+  .top{padding:12px 14px 0} .glow{top:-140px;height:220px}
+  .tok{margin-top:12px} .logo{width:30px;height:30px} .sym{font-size:22px} .price .v{font-size:18px} .price .d{margin-top:3px;font-size:10px}
+  .hero{margin-top:12px;padding:0 14px}
+  .hrow{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-top:2px}
+  .big{font-size:40px;line-height:1;margin-top:0;letter-spacing:-.05em}
+  .badges{display:flex;flex-direction:column;align-items:flex-end;gap:4px;min-width:0}
+  .badge{display:inline-flex;align-items:center;gap:5px;font:500 9.5px/1 ${MONO};letter-spacing:.05em;text-transform:uppercase;padding:5px 7px;border-radius:4px;white-space:nowrap;
+    border:1px solid rgba(255,255,255,.18);color:rgba(255,255,255,.8);background:rgba(255,255,255,.04)}
+  .badge b{font-weight:500;color:#fff} .badge.late{background:#F5B83D;border-color:#F5B83D;color:#1A1204} .badge.late b{color:#1A1204}
+  .badge.early{background:#A6E05A;border-color:#A6E05A;color:#050605} .badge.early b{color:#050605}
+  .badge.warn{border-color:rgba(245,184,61,.6);color:#F5B83D;background:rgba(245,184,61,.1)} .badge.ok{border-color:rgba(166,224,90,.5);color:#A6E05A}
+  .chart{margin-top:8px} .bars{height:46px;padding-top:16px} .peak{top:-3px;padding:3px 5px;font-size:9px}
+  .axis{display:none}
+  .stats{display:flex;margin:10px 14px 0;border-top:1px solid rgba(255,255,255,.1);border-bottom:1px solid rgba(255,255,255,.1)}
+  .stats>div{flex:1;min-width:0;padding:7px 0 7px 8px;border-bottom:0;border-left:1px solid rgba(255,255,255,.1)} .stats>div:first-child{padding-left:0;border-left:0}
+  .stats>div:nth-child(even){padding-left:8px}
+  .stats .k{font-size:8.5px} .stats .v{font-size:13px;margin-top:1px;white-space:nowrap}
+  .sec{padding:10px 14px 0} .info{border:0;background:none;color:rgba(255,255,255,.55);cursor:pointer;padding:0 0 0 4px;font:inherit;vertical-align:baseline}
+  .info:hover{color:#A6E05A}
+  .row{gap:8px;padding:5px 0} .row.mine{margin:0 -14px;padding-left:14px;padding-right:14px}
+  .row .n{width:16px;font-size:10px} .row .h{font-size:13px;flex:1;min-width:0}
+  .row .d{font:400 9.5px ${MONO};color:rgba(255,255,255,.5);text-transform:uppercase;white-space:nowrap;flex:none}
+  .row .p{font-size:13px;min-width:52px;text-align:right}
+  .line{font-size:11px;margin-top:5px} .warn{font-size:11px;margin-top:5px}
+  .note{display:none;margin-top:6px;font-size:10.5px} .note.show{display:block}
+  .earlier{margin-top:6px;font-size:11.5px}
+  .fr{padding:10px 14px 0} .frbox{margin-top:6px;padding:9px 11px} .frbox .t{font-size:13px} .frbox p{font-size:11.5px;margin-top:3px} .frbox .ev{margin-top:4px;line-height:1.5} .frbox .ev>span{white-space:nowrap} .frbox .ft{margin-top:5px}
+  .foot{margin-top:10px;padding:9px 14px 10px} .foot a{font-size:11.5px} .foot .attr{font-size:9px}
 `;
 
 const MARK = `<span class="mark" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#050605" stroke-width="2.6"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/></svg></span>`;
@@ -144,23 +173,58 @@ function chartHtml(path: number[], peak: number | null): string {
     <div class="axis"><span>TWEET</span><span>NOW</span></div></div>`;
 }
 
-export function heroHtml(st: SinceTweet | null, error: string | null): string {
+export function heroHtml(st: SinceTweet | null, error: string | null, badges = ""): string {
+  const side = badges ? `<div class="badges">${badges}</div>` : "";
   if (!st) {
-    return error ? `<div class="hero"><div class="lab mono"><span>Since this tweet</span></div><div class="na mut">Unavailable (${escapeHtml(error)})</div></div>` : "";
+    if (!error && !badges) return "";
+    return `<div class="hero"><div class="lab mono"><span>Since this tweet</span></div>
+      <div class="hrow"><div class="na mut">${error ? `Unavailable (${escapeHtml(error)})` : ""}</div>${side}</div></div>`;
   }
   const ch = st.changePct;
   const big = ch === null ? "n/a" : pct(ch);
   return `<div class="hero">
     <div class="lab mono"><span>Since this tweet · ${escapeHtml(age(st.tweetedAt))}</span><span>At tweet ${usd(st.priceAtTweet)}</span></div>
-    <div class="big">${big}</div>
+    <div class="hrow"><div class="big">${big}</div>${side}</div>
     ${chartHtml(st.path ?? [], st.peakSinceTweet)}
   </div>`;
 }
 
+// Small status badges beside the big number: where this tweet sits among callers, and the
+// front-run status. The details live further down (callers) or in the amber box (indication).
+export function badgesHtml(tl: Timeline | null, fr: FrontRunCheck | null, frError: string | null): string {
+  const out: string[] = [];
+  const credibleTotal = tl ? tl.credibleTotal ?? tl.total : 0;
+  const rank = tl ? (tl.credible ? tl.thisCredibleRank ?? null : tl.thisRank) : null;
+  if (tl && rank) {
+    const e = (tl.credible ?? tl.first).find((x) => x.rank === rank);
+    const vs = e?.vsFirstCallPct ?? null;
+    const cls = rank <= 3 ? "early" : "late";
+    const word = rank === 1 ? "First call" : rank <= 3 ? "Early call" : "Late call";
+    const title = vs !== null ? `Price ${pct(vs)} vs first caller` : rank === 1 ? "The first credible call Calltrace has seen for this token" : "";
+    out.push(`<span class="badge ${cls}" title="${escapeHtml(title)}">Call <b>#${rank}</b> of ${credibleTotal} · ${word}</span>`);
+  } else if (tl?.thisFlags?.length) {
+    out.push(`<span class="badge" title="${escapeHtml(tl.thisFlags.join(", "))}">Not counted</span>`);
+  }
+  if (fr) {
+    const who = `@${fr.handle}`;
+    if (fr.status === "indication" || fr.status === "bought_before") out.push(`<span class="badge warn" title="See the front-run box below">⚠ Front-run</span>`);
+    else if (fr.status === "no_trades") out.push(`<span class="badge ok" title="${escapeHtml(`${who}'s listed wallet did not trade this token within 72h`)}">Front-run: clean</span>`);
+    else out.push(`<span class="badge" title="${escapeHtml(`No public wallet on file for ${who}`)}">No wallet on file</span>`);
+  } else if (frError) {
+    out.push(`<span class="badge" title="${escapeHtml(frError)}">Front-run n/a</span>`);
+  }
+  return out.join("");
+}
+
 export function statsHtml(p: PoolSummary): string {
-  const cap: [string, number | null] = p.marketCapUsd ? ["Market cap", p.marketCapUsd] : ["FDV", p.fdvUsd ?? null];
-  const kv: [string, string][] = [[cap[0], usd(cap[1])], ["Liquidity", usd(p.liquidityUsd)], ["Volume 24h", usd(p.volume24hUsd ?? null)], ["Pool age", age(p.poolCreatedAt)]];
-  return `<div class="stats">${kv.map(([k, v]) => `<div><div class="k mono">${k}</div><div class="v">${v}</div></div>`).join("")}</div>`;
+  const cap: [string, number | null] = p.marketCapUsd ? ["Mcap", p.marketCapUsd] : ["FDV", p.fdvUsd ?? null];
+  const kv: [string, string, string][] = [
+    [cap[0], usd(cap[1]), p.marketCapUsd ? "Market cap" : "Fully diluted valuation"],
+    ["Liq", usd(p.liquidityUsd), "Liquidity"],
+    ["Vol 24h", usd(p.volume24hUsd ?? null), "Volume 24h"],
+    ["Age", age(p.poolCreatedAt), "Pool age"],
+  ];
+  return `<div class="stats">${kv.map(([k, v, full]) => `<div title="${full}"><div class="k mono">${k}</div><div class="v">${v}</div></div>`).join("")}</div>`;
 }
 
 function after(mins: number | null): string {
@@ -189,7 +253,9 @@ const two = (n: number) => String(n).padStart(2, "0");
 // "Who called it first": the earliest credible callers (spam filtered), where this tweet sits,
 // and the raw first mention when a filtered post came before them.
 export function callersHtml(tl: Timeline | null, error: string | null, skipped: string | null): string {
-  const sec = (counts: string, inner: string) => `<div class="sec"><div class="hd mono"><span>First callers</span><span>${counts}</span></div>${inner}</div>`;
+  const info = `<button class="info" type="button" aria-label="How first callers are counted" title="How first callers are counted">ⓘ</button>`;
+  const note = `<p class="note">From tweets Calltrace users have seen; older finds move up. Not counted: replies, 4+ cashtags, copy-paste text, low views. ✓ = author confirmed on X.</p>`;
+  const sec = (counts: string, inner: string) => `<div class="sec"><div class="hd mono"><span>First callers${info}</span><span>${counts}</span></div>${note}${inner}</div>`;
   if (!tl) return sec("", `<div class="line mut">Unavailable (${escapeHtml(error ?? "no data")})</div>`);
   if (tl.total === 0) return sec("", `<div class="line mut">No calls recorded yet${skipped ? ` (this tweet was not recorded: ${escapeHtml(skipped)})` : ""}</div>`);
   // Older backends send no credible list: treat every mention as credible.
@@ -197,35 +263,20 @@ export function callersHtml(tl: Timeline | null, error: string | null, skipped: 
   const credibleTotal = tl.credibleTotal ?? tl.total;
   const thisRank = tl.credible ? tl.thisCredibleRank ?? null : tl.thisRank;
   const counts = `<b>${credibleTotal}</b> credible${tl.total !== credibleTotal ? ` · ${tl.total} mentions` : ""}`;
-  const note = `<p class="note">From tweets Calltrace users have seen; older finds move up. Not counted: replies, 4+ cashtags, copy-paste text, low views.</p>`;
   const notCounted = tl.thisFlags?.length ? `<div class="warn">This tweet is not counted: ${escapeHtml(tl.thisFlags.join(", "))}</div>` : "";
   const rawFirst = tl.first[0];
   const firstMention = rawFirst && rawFirst.flags?.length && rawFirst.tweetId !== credible[0]?.tweetId
     ? `<div class="line"><span class="mut">First mention:</span> @${escapeHtml(rawFirst.handle)} <span class="mut">${credible[0] ? earlier(rawFirst.tweetedAt, credible[0].tweetedAt) : when(rawFirst)} (filtered: ${escapeHtml(rawFirst.flags.join(", "))})</span></div>`
     : "";
-  if (credibleTotal === 0) return sec(counts, `<div class="line mut">No credible caller yet.</div>${firstMention}${notCounted}${note}`);
-
+  if (credibleTotal === 0) return sec(counts, `<div class="line mut">No credible caller yet.</div>${firstMention}${notCounted}`);
   const rows = credible.slice(0, 3).map((e) => {
     const p = e.changeSinceCallPct;
-    return `<div class="row${thisRank === e.rank ? " mine" : ""}"><span class="n">${two(e.rank)}</span>
-      <div class="who"><div class="h">@${escapeHtml(e.handle)}${e.verified ? TICK : ""}</div>
-      <div class="m">${escapeHtml(when(e))}${e.priceAtTweet !== null ? ` · at ${usd(e.priceAtTweet)}` : ""}</div></div>
-      ${p === null ? "" : `<span class="p ${p >= 0 ? "up" : "down"}">${pct(p)}</span>`}</div>`;
+    const at = e.priceAtTweet !== null ? `Called at ${usd(e.priceAtTweet)}` : "";
+    return `<div class="row${thisRank === e.rank ? " mine" : ""}" title="${escapeHtml(at)}"><span class="n">${two(e.rank)}</span>
+      <span class="h">@${escapeHtml(e.handle)}${e.verified ? TICK : ""}</span><span class="d">${escapeHtml(when(e))}</span>
+      <span class="p ${p === null ? "mut" : p >= 0 ? "up" : "down"}">${p === null ? "–" : pct(p)}</span></div>`;
   }).join("");
-
-  let me = "";
-  if (thisRank) {
-    const e = credible.find((x) => x.rank === thisRank);
-    const vs = e?.vsFirstCallPct ?? null;
-    const first = thisRank === 1;
-    const tag = first ? `<span class="tag early">First call</span>` : thisRank <= 3 ? `<span class="tag early">Early call</span>` : `<span class="tag late">Late call</span>`;
-    const sub = first
-      ? `The first credible call Calltrace has seen for this token`
-      : vs !== null ? `Price ${pct(vs)} vs first caller` : "";
-    me = `<div class="me"><div><div class="lab mono">This tweet</div>
-      <div class="num">Call #${thisRank} <span class="of">of ${credibleTotal}</span></div>${sub ? `<div class="sub">${sub}</div>` : ""}</div>${tag}</div>`;
-  }
-  return sec(counts, `${rows}${me}${firstMention}${notCounted}${note}`);
+  return sec(counts, `${rows}${firstMention}${notCounted}`);
 }
 
 export function earlierHtml(): string {
@@ -241,25 +292,19 @@ function rel(mins: number): string {
 }
 
 // Front-run check for the tweet's author. Worded as an indication, always with evidence links.
-export function frontRunHtml(fr: FrontRunCheck | null, error: string | null): string {
-  if (!fr && !error) return "";
-  const box = (inner: string) => `<div class="fr"><div class="hd mono">Front-run check</div>${inner}</div>`;
-  if (!fr) return box(`<div class="none">Unavailable (${escapeHtml(error!)})</div>`);
+export function frontRunHtml(fr: FrontRunCheck | null): string {
+  if (!fr || (fr.status !== "indication" && fr.status !== "bought_before")) return "";
   const who = `@${escapeHtml(fr.handle)}`;
-  if (fr.status === "no_known_wallet") return box(`<div class="none">No public wallet on file for <b>${who}</b>.</div>`);
   const safeUrl = fr.sourceUrl && /^https:\/\//i.test(fr.sourceUrl) ? fr.sourceUrl : null;
   const source = safeUrl ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener">wallet source</a>` : "";
-  if (fr.status === "no_trades") {
-    return box(`<div class="clean"><b>Clean</b><span>${who}'s listed wallet did not trade this token within 72h of this tweet.</span></div>${source ? `<div class="none">${source}</div>` : ""}`);
-  }
   const ev = fr.evidence.slice(0, 3).map((e) =>
-    `<div><a href="https://solscan.io/tx/${encodeURIComponent(e.tx)}" target="_blank" rel="noopener">${e.side === "buy" ? "Bought" : "Sold"} ${usd(e.usd)} ↗</a> <span class="mut">${rel(e.minutesFromTweet)}</span></div>`,
-  ).join("");
+    `<span><a href="https://solscan.io/tx/${encodeURIComponent(e.tx)}" target="_blank" rel="noopener">${e.side === "buy" ? "Bought" : "Sold"} ${usd(e.usd)} ↗</a> <span class="mut">${rel(e.minutesFromTweet)}</span></span>`,
+  ).join(" · ");
   const sentence = fr.status === "indication"
     ? `${who}'s wallet bought ${usd(fr.boughtBeforeUsd)} before this tweet and sold ${usd(fr.soldAfterUsd)} after it.`
     : `${who}'s wallet bought ${usd(fr.boughtBeforeUsd)} before this tweet (no sell seen yet).`;
-  return box(`<div class="frbox"><div class="t">${WARN}Front-run indication</div><p>${sentence}</p><div class="ev">${ev}</div>
-    <div class="ft">${source || "<span></span>"}<span class="mut">Indication only, not proof.</span></div></div>`);
+  return `<div class="fr"><div class="frbox"><div class="t">${WARN}Front-run indication</div><p>${sentence}</p><div class="ev">${ev}</div>
+    <div class="ft">${source || "<span></span>"}<span class="mut">Indication only, not proof.</span></div></div></div>`;
 }
 
 export function footHtml(url: string | undefined): string {

@@ -100,7 +100,7 @@ describe("content script", () => {
     expect(send).toHaveBeenLastCalledWith({ type: "resolve", q: "$FULL", t: Date.parse("2026-12-05T10:02:00Z") / 1000 });
     const host = [...document.documentElement.children].find((e) => (e as HTMLElement).shadowRoot) as HTMLElement;
     const text = host.shadowRoot!.querySelector(".card")!.textContent!.replace(/\s+/g, " ");
-    for (const s of ["$WIF", "▼ 19.5% 24h", "EKpQ…zcjm", "Market cap", "$109.10M", "Volume 24h", "Since this tweet", "At tweet $1.00", "+150%", "▲ Peak $3.00", "View on CoinGecko", "Data by CoinGecko API"]) {
+    for (const s of ["$WIF", "▼ 19.5% 24h", "EKpQ…zcjm", "Mcap", "$109.10M", "Vol 24h", "Since this tweet", "At tweet $1.00", "+150%", "▲ Peak $3.00", "View on CoinGecko", "Data by CoinGecko API"]) {
       expect(text).toContain(s);
     }
     const c = host.shadowRoot!.querySelector(".card")!;
@@ -172,9 +172,10 @@ describe("content script", () => {
     expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ type: "resolve", q: "$PEPE2", t: 1764956877, tweet: "1996999999999999999", handle: "big_kol" }));
     const host = [...document.documentElement.children].find((x) => (x as HTMLElement).shadowRoot) as HTMLElement;
     const text = host.shadowRoot!.querySelector(".card")!.textContent!.replace(/\s+/g, " ");
-    for (const s of ["First callers", "5 credible", "01 @early_anon", "30m after pool", "+1900%", "Call #5 of 5", "Price +1800% vs first caller", "Late call"]) {
+    for (const s of ["First callers", "5 credible", "01 @early_anon", "30m after pool", "+1900%", "Call #5 of 5", "Late call"]) {
       expect(text).toContain(s);
     }
+    expect(host.shadowRoot!.querySelector(".badge.late")!.getAttribute("title")).toContain("Price +1800% vs first caller");
   });
 
   it("shows a front-run indication with evidence links and a disclaimer", async () => {
@@ -200,7 +201,7 @@ describe("content script", () => {
     await new Promise((r) => setTimeout(r, 50));
     const host = [...document.documentElement.children].find((x) => (x as HTMLElement).shadowRoot) as HTMLElement;
     const c = host.shadowRoot!.querySelector(".card")!;
-    for (const s of ["Front-run check", "Front-run indication", "@big_kol's wallet bought $5.0K before this tweet", "Indication only, not proof"]) expect(c.textContent).toContain(s);
+    for (const s of ["Front-run indication", "@big_kol's wallet bought $5.0K before this tweet", "Indication only, not proof"]) expect(c.textContent).toContain(s);
     expect(c.querySelector('.brand .chain[title="Solana"]')?.textContent).toBe("SOLANA");
     const links = [...c.querySelectorAll("a")].map((a) => a.getAttribute("href"));
     expect(links).toContain("https://solscan.io/tx/TxBuy1");
@@ -235,10 +236,10 @@ describe("content script", () => {
     expect(msg.signals.th).toMatch(/^[0-9a-f]{64}$/);
     const host = [...document.documentElement.children].find((x) => (x as HTMLElement).shadowRoot) as HTMLElement;
     const text = host.shadowRoot!.querySelector(".card")!.textContent!.replace(/\s+/g, " ");
-    for (const s of ["1 credible · 3 mentions", "01 @real_one 5 Dec 2025", "First mention: @shill_bot 2h earlier", "filtered: reply, 6 cashtags", "This tweet is not counted: copy-paste text"]) {
+    for (const s of ["1 credible · 3 mentions", "@real_one", "5 Dec 2025", "First mention: @shill_bot 2h earlier", "filtered: reply, 6 cashtags", "This tweet is not counted: copy-paste text"]) {
       expect(text).toContain(s);
     }
-    expect(text).toMatch(/Pool age\s*\d\.\dy/);
+    expect(text).toMatch(/Age\s*\d\.\dy/);
     expect(text).not.toContain("after pool");
   });
 
