@@ -49,7 +49,13 @@ Verify with `shasum -a 256 CONCEPT.md` and compare with the memo. `timestamp.mjs
 
 ## Privacy
 
-With "Help build first-caller history" on (popup, on by default), the extension sends the tweet id, handle, $cashtags or contract address, and simple spam signals (reply or not, cashtag count, view count, a SHA-256 of the normalised text) of public cashtag tweets you scroll past. The tweet text itself is never sent or stored. Turn it off in the popup.
+**Passive sighting (community-sourced, can be turned off).** With "Passive sighting" on (popup, on by default), every user who scrolls X adds public cashtag/CA tweets to the shared database, so first-caller timelines and profile Call Logs get more complete as more people use Calltrace.
+
+What is sent: only public tweet data, namely the tweet id, the author's handle, the $cashtags or contract address, and simple spam signals (reply or not, cashtag count, view count, a SHA-256 of the normalised text). The tweet text itself is never sent or stored.
+
+What is never sent: anything about you. No user id, X account, wallet, cookies or browsing history. Requests go from the extension to the Calltrace backend only; the backend keeps per-IP rate limits in memory and does not store IP addresses.
+
+Turn it off anytime with the toggle in the popup.
 
 ## Who wrote the tweet
 
