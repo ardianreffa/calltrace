@@ -5,7 +5,9 @@
   "scripts": {
     "dev": "tsx watch --env-file-if-exists=.env src/dev.ts",
     "test": "vitest run",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "kols:seed": "tsx --env-file-if-exists=.env scripts/kols.ts seed",
+    "kols:scan": "tsx --env-file-if-exists=.env scripts/kols.ts scan"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
