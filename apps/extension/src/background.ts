@@ -35,6 +35,7 @@ async function logoDataUrl(url: string): Promise<string | null> {
 
 function resolveParams(msg: ResolveRequest): string {
   const p = new URLSearchParams({ q: msg.q });
+  if (msg.ca && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(msg.ca)) p.set("ca", msg.ca);
   if (msg.tweet && msg.handle) {
     p.set("tweet", msg.tweet);
     p.set("handle", msg.handle);

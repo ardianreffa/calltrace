@@ -441,10 +441,11 @@ export function frontRunHtml(fr: FrontRunCheck | null): string {
   const ev = fr.evidence.slice(0, 3).map((e) =>
     `<span><a href="https://solscan.io/tx/${encodeURIComponent(e.tx)}" target="_blank" rel="noopener">${e.side === "buy" ? "Bought" : "Sold"} ${usd(e.usd)} ↗</a> <span class="mut">${rel(e.minutesFromTweet)}</span></span>`,
   ).join(" · ");
+  const more = (fr.evidenceCount ?? 0) > 3 ? ` <span class="mut">+${(fr.evidenceCount ?? 0) - 3} more trades</span>` : "";
   const sentence = fr.status === "indication"
     ? `${who}'s wallet bought ${usd(fr.boughtBeforeUsd)} before this tweet and sold ${usd(fr.soldAfterUsd)} after it.`
-    : `${who}'s wallet bought ${usd(fr.boughtBeforeUsd)} before this tweet (no sell seen yet).`;
-  return `<div class="fr"><div class="frbox"><div class="t">${WARN}Front-run indication</div><p>${sentence}</p><div class="ev">${ev}</div>
+    : `${who}'s wallet bought ${usd(fr.boughtBeforeUsd)} before this tweet (no sell seen within 72h${fr.partial ? "; very active wallet, not every trade was checked" : ""}).`;
+  return `<div class="fr"><div class="frbox"><div class="t">${WARN}Front-run indication</div><p>${sentence}</p><div class="ev">${ev}${more}</div>
     <div class="ft">${source || "<span></span>"}<span class="mut">Indication only, not proof.</span></div></div></div>`;
 }
 

@@ -27,14 +27,14 @@ function resolve(q: string, meta: TweetMeta, signals: TweetSignals = {}): Promis
   if (!globalThis.chrome?.runtime?.id) {
     return Promise.resolve({ ok: false, error: "Calltrace was updated. Refresh this tab (Cmd+R)." });
   }
-  const key = `${q}|${meta.tweetId ?? meta.t ?? ""}`;
+  const key = `${q}|${meta.tweetId ?? meta.t ?? ""}|${meta.ca ?? ""}`;
   const hit = resolved.get(key);
   if (hit && Date.now() - hit.at < RESOLVE_TTL_MS) return hit.p;
   const attempt = new Promise<ResolveResult>((done) => {
     const timer = setTimeout(() => done({ ok: false, error: "timeout: backend did not answer in 10s" }), TIMEOUT_MS);
     try {
       chrome.runtime
-        .sendMessage(meta.tweetId ? { type: "resolve", q, t: meta.t, tweet: meta.tweetId, handle: meta.handle, signals } : { type: "resolve", q, t: meta.t, tweet: meta.tweetId, handle: meta.handle })
+        .sendMessage({ type: "resolve", q, t: meta.t, tweet: meta.tweetId, handle: meta.handle, ...(meta.tweetId ? { signals } : {}), ...(meta.ca ? { ca: meta.ca } : {}) })
         .then((r: ResolveResult | undefined) => done(r ?? { ok: false, error: "no answer from the extension background" }))
         .catch((e: unknown) => done({ ok: false, error: String(e) }))
         .finally(() => clearTimeout(timer));
@@ -59,7 +59,7 @@ function snowflakeToUnix(id: string): number | undefined {
   return Number.isFinite(ms) ? Math.floor(ms / 1000) : undefined;
 }
 
-interface TweetMeta { t?: number; tweetId?: string; handle?: string }
+interface TweetMeta { t?: number; tweetId?: string; handle?: string; ca?: string }
 
 // The tweet's own permalink: /<handle>/status/<id>. Prefer the one wrapping the <time> (the
 // timestamp link in the header); otherwise the first status link in the container.
@@ -76,6 +76,15 @@ function metaIn(node: Element): TweetMeta | undefined {
 
 // Walk up from the pill to the nearest container that holds this tweet's permalink or time.
 // Stops at the tweet's own timeline cell and never searches the whole timeline.
+// The contract address posted in the same tweet as a cashtag, if exactly one: the backend uses it
+// for the cashtag when its symbol matches (a CA in the tweet beats a ticker lookup).
+function tweetCa(anchor: Element): string | undefined {
+  const box = anchor.closest("article") ?? anchor.closest('[data-testid="tweetText"]');
+  const text = box?.querySelector('[data-testid="tweetText"]')?.textContent ?? box?.textContent ?? "";
+  const cas = extractAddresses(text);
+  return cas.length === 1 ? cas[0] : undefined;
+}
+
 function tweetMeta(el: Element): TweetMeta {
   let node: Element | null = el.parentElement;
   for (let depth = 0; node && depth < 20; depth++, node = node.parentElement) {
@@ -223,7 +232,8 @@ async function showCard(q: string, anchor: Element, refresh = false, flash = "")
   card.classList.add("open");
   placeCard(anchor);
   const req = ++cardRequest;
-  const meta = tweetMeta(anchor);
+  const meta = { ...tweetMeta(anchor), ...(q.startsWith("$") ? { ca: tweetCa(anchor) } : {}) };
+  if (!meta.ca) delete meta.ca;
   const t = meta.t;
   const res = await resolve(q, meta, meta.tweetId ? await tweetSignals(anchor) : {});
   // A slower answer for a pill hovered earlier must not replace the card of the current one.

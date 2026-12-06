@@ -78,6 +78,19 @@ describe("content script", () => {
     expect(host.shadowRoot!.querySelector(".card")!.textContent).toContain("Refresh this tab");
   });
 
+  it("sends the tweet's contract address as a hint for a cashtag pill", async () => {
+    const send = (globalThis as any).chrome.runtime.sendMessage;
+    const art = document.createElement("article");
+    art.innerHTML = '<time datetime="2026-11-16T01:20:00.000Z"></time><div data-testid="tweetText">CA: 4B8CdHPZ8ng1CtMP2Jk2W8wGAwJ5nJnap1deVsz2pump gm <a href="/x">$HINTED</a></div>';
+    document.body.append(art);
+    await new Promise((r) => setTimeout(r, 50));
+    const p = [...art.querySelectorAll<HTMLElement>('[data-calltrace="pill"]')].find((x) => x.previousElementSibling?.textContent === "$HINTED" || x.parentElement?.textContent?.includes("$HINTED"))!;
+    p.dispatchEvent(new Event("mouseenter"));
+    await new Promise((r) => setTimeout(r, 50));
+    expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ type: "resolve", q: "$HINTED", ca: "4B8CdHPZ8ng1CtMP2Jk2W8wGAwJ5nJnap1deVsz2pump" }));
+    art.remove();
+  });
+
   it("renders the full card with tweet time, change since tweet and CoinGecko link", async () => {
     const send = (globalThis as any).chrome.runtime.sendMessage;
     send.mockImplementationOnce(async () => ({

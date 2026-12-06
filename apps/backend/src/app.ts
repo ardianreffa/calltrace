@@ -73,7 +73,9 @@ export function createApp(
     const q = (c.req.query("q") ?? "").trim();
     if (!q) return c.json({ error: "missing q" }, 400);
 
-    const result = await resolveCache.wrap(`resolve:${q.toLowerCase()}`, () => resolveQuery(cg(), q));
+    const caParam = c.req.query("ca")?.trim();
+    const hintCa = caParam && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(caParam) ? caParam : undefined;
+    const result = await resolveCache.wrap(`resolve:${q.toLowerCase()}:${hintCa ?? ""}`, () => resolveQuery(cg(), q, Date.now(), hintCa));
     if (!result) return c.json({ error: "not found", attribution: ATTRIBUTION }, 404);
     // ambiguous = the UI should show "did you mean" with the alternatives.
     const ambiguous = result.confidence !== "high";

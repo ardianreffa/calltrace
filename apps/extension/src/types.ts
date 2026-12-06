@@ -60,7 +60,7 @@ export interface FirstBuyers {
   partial: boolean;
 }
 export type ResolveResult = Resolved | { ok: false; error: string };
-export interface ResolveRequest { type: "resolve"; q: string; t?: number; tweet?: string; handle?: string; signals?: TweetSignals }
+export interface ResolveRequest { type: "resolve"; q: string; t?: number; tweet?: string; handle?: string; signals?: TweetSignals; ca?: string }
 
 export interface SinceTweet {
   tweetedAt: string;
@@ -118,6 +118,8 @@ export interface FrontRunCheck {
   boughtBeforeUsd: number;
   soldAfterUsd: number;
   evidence: TradeEvidence[];
+  evidenceCount?: number;
+  partial?: boolean;
 }
 
 // A cashtag tweet seen on the page (feed, search or profile), recorded without a hover.

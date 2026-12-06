@@ -100,4 +100,28 @@ describe("GET /resolve front-run", () => {
     wallets.push({ handle: "sh4vwty", wallet: "WALLET9", sourceUrl: "https://kolscan.io/account/WALLET9" });
     expect((await (await app.request(url)).json()).frontRun.status).toBe("indication");
   });
+
+  it("pages through busy wallets and lists the largest trades first", async () => {
+    let page = 0;
+    const small = Array.from({ length: 5 }, (_, i) => trade(`d${i}`, at(-3), "buy", 1.11));
+    const fetchImpl = (async (input: URL) => {
+      const url = new URL(input);
+      if (url.pathname.includes("/tokens/")) return new Response(JSON.stringify(fixture("token_pools_wif")), { status: 200 });
+      if (!url.pathname.includes("/wallets/")) return new Response("not found", { status: 404 });
+      page++;
+      const body = page === 1
+        ? { data: [...small, trade("big", at(-90), "buy", 6800)], meta: { next_cursor: "p2" } }
+        : { data: [trade("s1", at(20), "sell", 900)], meta: { next_cursor: null } };
+      expect(url.searchParams.get("per_page")).toBe("300");
+      if (page === 2) expect(url.searchParams.get("cursor")).toBe("p2");
+      return new Response(JSON.stringify(body), { status: 200 });
+    }) as typeof fetch;
+    const { CoinGecko } = await import("../src/coingecko.js");
+    const client = new CoinGecko({ apiKey: "k", fetch: fetchImpl });
+    const store = new MemoryStore([{ handle: "busy", wallet: "W", sourceUrl: "https://example.com" }]);
+    const body = await (await createApp(() => client, store).request(`/resolve?q=${TOKEN}&tweet=${TWEET_ID}&handle=busy`)).json();
+    expect(body.frontRun.status).toBe("indication");
+    expect(body.frontRun.evidence[0].tx).toBe("big");
+    expect(body.frontRun.evidenceCount).toBe(7);
+  });
 });

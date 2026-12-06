@@ -93,7 +93,7 @@ export class CoinGecko {
     return this.get(`/onchain/networks/${network}/pools/${pool}/trades`);
   }
 
-  walletTrades(wallet: string, opts: { token?: string; from?: string; to?: string; cursor?: string } = {}, network = "solana") {
+  walletTrades(wallet: string, opts: { token?: string; from?: string; to?: string; cursor?: string; per_page?: number } = {}, network = "solana") {
     return this.get(`/onchain/networks/${network}/wallets/${wallet}/trades`, opts);
   }
 

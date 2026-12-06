@@ -79,8 +79,10 @@ export function toPoolSummary(pool: any): PoolSummary {
 
 const byLiquidity = (x: PoolSummary, y: PoolSummary) => (y.liquidityUsd ?? 0) - (x.liquidityUsd ?? 0);
 
-export function deepestPool(pools: any[]): PoolSummary | null {
-  const list = pools.map(toPoolSummary).filter((p) => p.poolAddress && p.tokenAddress);
+// Deepest pool where `token` is the BASE token. A token's pool list also holds pairs where it is
+// only the quote side (e.g. PIG / BUTTHOLE when looking up BUTTHOLE): those describe another token.
+export function deepestPool(pools: any[], token?: string): PoolSummary | null {
+  const list = pools.map(toPoolSummary).filter((p) => p.poolAddress && p.tokenAddress && (!token || p.tokenAddress === token));
   list.sort(byLiquidity);
   return list[0] ?? null;
 }
@@ -121,10 +123,15 @@ async function listedSolanaMint(cg: CoinGecko, symbol: string): Promise<{ id: st
   return null;
 }
 
-export async function resolveQuery(cg: CoinGecko, q: string, now = Date.now()): Promise<Resolution | null> {
+export async function resolveQuery(cg: CoinGecko, q: string, now = Date.now(), hintCa?: string): Promise<Resolution | null> {
+  // A cashtag in a tweet that also posts a contract address: that CA wins when its symbol matches.
+  if (hintCa && !SOLANA_ADDRESS.test(q) && SOLANA_ADDRESS.test(hintCa)) {
+    const viaCa = await resolveQuery(cg, hintCa, now);
+    if (viaCa && baseSymbol(viaCa.pool) === normSymbol(q)) return viaCa;
+  }
   if (SOLANA_ADDRESS.test(q)) {
     const raw = (await cg.tokenPools(q)).data ?? [];
-    const pool = deepestPool(raw);
+    const pool = deepestPool(raw, q);
     const all = raw.map(toPoolSummary);
     return pool && { pool, confidence: "high", source: "contract_address", alternatives: [], launch: earliestPool(all, pool.tokenAddress) };
   }
@@ -138,7 +145,7 @@ export async function resolveQuery(cg: CoinGecko, q: string, now = Date.now()): 
   const listed = await listedSolanaMint(cg, symbol);
   if (listed) {
     const raw = (await cg.tokenPools(listed.mint)).data ?? [];
-    const pool = deepestPool(raw);
+    const pool = deepestPool(raw, listed.mint);
     if (pool) {
       // "Did you mean" only lists real alternatives, not dust copycats (same floor as the fallback).
       const alternatives = candidates.filter((p) => p.tokenAddress !== listed.mint && passesFloor(p, now)).slice(0, 3);

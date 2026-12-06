@@ -5,6 +5,7 @@ import type { CoinGecko } from "./coingecko.js";
 
 export const BEFORE_WINDOW_SEC = 72 * 3600;
 export const AFTER_WINDOW_SEC = 72 * 3600;
+const WALLET_PAGES = 4;
 
 export interface KolWallet {
   handle: string;
@@ -29,7 +30,9 @@ export interface FrontRunCheck {
   sourceUrl: string | null;
   boughtBeforeUsd: number;
   soldAfterUsd: number;
-  evidence: TradeEvidence[]; // most relevant first, capped
+  evidence: TradeEvidence[]; // largest first, capped
+  evidenceCount?: number; // all matching trades, before the cap
+  partial?: boolean; // the wallet had more trades than we paged through
 }
 
 const num = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number(v));
@@ -54,13 +57,14 @@ export function analyzeTrades(trades: any[], token: string, tweetSec: number): O
   const soldAfterUsd = sum("sell");
   const hasBuy = ev.some((e) => e.side === "buy");
   const hasSell = ev.some((e) => e.side === "sell");
-  // Closest to the tweet first: those are the trades a reader should check.
-  ev.sort((x, y) => Math.abs(x.minutesFromTweet) - Math.abs(y.minutesFromTweet));
+  // Largest first: those carry the totals and are the trades a reader should check.
+  ev.sort((x, y) => (y.usd ?? 0) - (x.usd ?? 0) || Math.abs(x.minutesFromTweet) - Math.abs(y.minutesFromTweet));
   return {
     status: hasBuy && hasSell ? "indication" : hasBuy ? "bought_before" : "no_trades",
     boughtBeforeUsd,
     soldAfterUsd,
     evidence: ev.slice(0, 6),
+    evidenceCount: ev.length,
   };
 }
 
@@ -80,12 +84,24 @@ export async function checkFrontRun(
   const rank: Record<FrontRunStatus, number> = { indication: 3, bought_before: 2, no_trades: 1, no_known_wallet: 0 };
   let best: FrontRunCheck | null = null;
   for (const w of wallets.slice(0, 3)) {
-    const res = await cg.walletTrades(w.wallet, {
-      token,
-      from: iso(tweetSec - BEFORE_WINDOW_SEC),
-      to: iso(Math.min(tweetSec + AFTER_WINDOW_SEC, Math.floor(Date.now() / 1000))),
-    });
-    const found = { handle, wallet: w.wallet, sourceUrl: w.sourceUrl, ...analyzeTrades(res.data ?? [], token, tweetSec) };
+    // Page through the window (busy wallets have hundreds of trades); a sell on page 3 still counts.
+    const trades: any[] = [];
+    let cursor: string | undefined;
+    let partial = false;
+    for (let page = 0; page < WALLET_PAGES; page++) {
+      const res = await cg.walletTrades(w.wallet, {
+        token,
+        from: iso(tweetSec - BEFORE_WINDOW_SEC),
+        to: iso(Math.min(tweetSec + AFTER_WINDOW_SEC, Math.floor(Date.now() / 1000))),
+        per_page: 300,
+        ...(cursor ? { cursor } : {}),
+      });
+      trades.push(...(res.data ?? []));
+      cursor = res.meta?.next_cursor ?? undefined;
+      if (!cursor) break;
+      if (page === WALLET_PAGES - 1) partial = true;
+    }
+    const found = { handle, wallet: w.wallet, sourceUrl: w.sourceUrl, ...analyzeTrades(trades, token, tweetSec), partial };
     if (!best || rank[found.status] > rank[best.status]) best = found;
   }
   return best!;
