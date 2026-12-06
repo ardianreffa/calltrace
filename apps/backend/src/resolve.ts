@@ -20,10 +20,21 @@ export interface PoolSummary {
   priceUsd: number | null;
   liquidityUsd: number | null;
   poolCreatedAt: string | null;
+  change5mPct: number | null;
+  change1hPct: number | null;
   change24hPct: number | null;
+  txns1h: Txns | null;
   volume24hUsd: number | null;
   marketCapUsd: number | null;
   fdvUsd: number | null;
+}
+
+// Buy and sell transactions (and distinct wallets) in a window, from the pool's on-chain stats.
+export interface Txns { buys: number; sells: number; buyers: number | null; sellers: number | null }
+
+function txns(t: any): Txns | null {
+  if (!t || t.buys === undefined || t.sells === undefined) return null;
+  return { buys: Number(t.buys), sells: Number(t.sells), buyers: num(t.buyers), sellers: num(t.sellers) };
 }
 
 export type Confidence = "high" | "medium" | "low";
@@ -53,7 +64,10 @@ export function toPoolSummary(pool: any): PoolSummary {
     priceUsd: num(a.base_token_price_usd),
     liquidityUsd: num(a.reserve_in_usd),
     poolCreatedAt: a.pool_created_at ?? null,
+    change5mPct: num(a.price_change_percentage?.m5),
+    change1hPct: num(a.price_change_percentage?.h1),
     change24hPct: num(a.price_change_percentage?.h24),
+    txns1h: txns(a.transactions?.h1),
     volume24hUsd: num(a.volume_usd?.h24),
     marketCapUsd: num(a.market_cap_usd),
     fdvUsd: num(a.fdv_usd),

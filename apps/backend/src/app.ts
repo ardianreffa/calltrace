@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { ATTRIBUTION, CoinGecko, CoinGeckoError } from "./coingecko.js";
 import { TtlCache } from "./cache.js";
+import { logoFrom, toSafety, type TokenSafety } from "./tokeninfo.js";
 import { normSymbol, resolveQuery, type Resolution } from "./resolve.js";
 import { sinceTweet, type SinceTweet } from "./history.js";
 import { storeFromEnv, type CallRecord, type CallStore } from "./store.js";
@@ -22,6 +23,7 @@ export function createApp(
   const resolveCache = new TtlCache<Resolution | null>(60_000);
   const sinceCache = new TtlCache<SinceTweet | null>(60_000);
   const logoCache = new TtlCache<string | null>(3_600_000);
+  const infoCache = new TtlCache<any>(600_000);
   const frontRunCache = new TtlCache<FrontRunCheck>(300_000);
   // Passive sightings resolve many cashtags; keep their answers longer to spare the API.
   const sightResolveCache = new TtlCache<Resolution | null>(15 * 60_000);
@@ -94,16 +96,20 @@ export function createApp(
       }
     }
 
-    // Token logo for the card header (best effort, cached for an hour).
+    // Token info (logo, holders, mint/freeze authority), best effort, cached for 10 minutes.
     let imageUrl: string | null = null;
+    let safety: TokenSafety | null = null;
     try {
-      imageUrl = await logoCache.wrap(`logo:${result.pool.tokenAddress}`, async () => {
-        const tok = await cg().token(result.pool.tokenAddress);
-        const url = tok?.data?.attributes?.image_url;
-        return typeof url === "string" && url.startsWith("https://") ? url : null;
-      });
+      const info = await infoCache.wrap(`info:${result.pool.tokenAddress}`, () => cg().tokenInfo(result.pool.tokenAddress));
+      imageUrl = logoFrom(info);
+      safety = toSafety(info);
     } catch {
-      imageUrl = null;
+      // Older plans or tokens without info: fall back to the token endpoint for the logo only.
+      try {
+        imageUrl = await logoCache.wrap(`logo:${result.pool.tokenAddress}`, async () => logoFrom(await cg().token(result.pool.tokenAddress)));
+      } catch {
+        imageUrl = null;
+      }
     }
     // CoinGecko coin page when listed, otherwise the pool on GeckoTerminal (CoinGecko's on-chain site).
     const coingeckoUrl = result.coinId
@@ -167,7 +173,7 @@ export function createApp(
 
     // Why a call was not recorded, so the card can say so instead of hiding the section.
     const recordSkipped = validTweet ? null : tweetId || handle ? "invalid tweet id or handle" : "no tweet link sent";
-    return c.json({ ...result, ambiguous, sinceTweet: since, sinceTweetError, imageUrl, coingeckoUrl, timeline, timelineError, recordSkipped, frontRun, frontRunError, attribution: ATTRIBUTION });
+    return c.json({ ...result, ambiguous, sinceTweet: since, sinceTweetError, imageUrl, safety, coingeckoUrl, timeline, timelineError, recordSkipped, frontRun, frontRunError, attribution: ATTRIBUTION });
   });
 
   // POST /sightings {items:[{tweet, handle, qs:["$WIF"|mint], signals:{reply,tags,views,th}}]}

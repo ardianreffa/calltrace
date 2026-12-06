@@ -67,6 +67,11 @@ export class CoinGecko {
     return this.get(`/onchain/networks/${network}/tokens/${address}`);
   }
 
+  // Token info: logo, holders (count + distribution, beta), mint/freeze authority.
+  tokenInfo(address: string, network = "solana") {
+    return this.get(`/onchain/networks/${network}/tokens/${address}/info`);
+  }
+
   tokenPools(address: string, network = "solana") {
     return this.get(`/onchain/networks/${network}/tokens/${address}/pools`);
   }

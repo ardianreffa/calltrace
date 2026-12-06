@@ -6,7 +6,10 @@ export interface PoolSummary {
   priceUsd: number | null;
   liquidityUsd: number | null;
   poolCreatedAt: string | null;
+  change5mPct?: number | null;
+  change1hPct?: number | null;
   change24hPct?: number | null;
+  txns1h?: { buys: number; sells: number; buyers: number | null; sellers: number | null } | null;
   volume24hUsd?: number | null;
   marketCapUsd?: number | null;
   fdvUsd?: number | null;
@@ -21,6 +24,7 @@ export interface Resolved {
   sinceTweet?: SinceTweet | null;
   sinceTweetError?: string | null;
   imageUrl?: string | null;
+  safety?: TokenSafety | null;
   timeline?: Timeline | null;
   timelineError?: string | null;
   recordSkipped?: string | null;
@@ -29,6 +33,13 @@ export interface Resolved {
   coinId?: string;
   coingeckoUrl?: string;
   attribution: string;
+}
+export interface TokenSafety {
+  holders: number | null;
+  top10Pct: number | null;
+  mintAuthority: "revoked" | "active" | null;
+  freezeAuthority: "revoked" | "active" | null;
+  updatedAt: string | null;
 }
 export type ResolveResult = Resolved | { ok: false; error: string };
 export interface ResolveRequest { type: "resolve"; q: string; t?: number; tweet?: string; handle?: string; signals?: TweetSignals }

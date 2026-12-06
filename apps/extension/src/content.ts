@@ -1,7 +1,7 @@
 // Content script on x.com: marks cashtags / contract addresses and shows a hover card.
 import { extractAddresses, extractCashtags } from "./extract";
 import { shortDate } from "./format";
-import { CARD_CSS, badgesHtml, brandHtml, callersHtml, earlierHtml, escapeHtml, footHtml, frontRunHtml, heroHtml, messageHtml, statsHtml, tokenHtml } from "./card";
+import { CARD_CSS, badgesHtml, brandHtml, callersHtml, chartHtml, detailsToggleHtml, earlierHtml, escapeHtml, firstCallerHtml, footHtml, frontRunHtml, heroHtml, messageHtml, poolHtml, safetyHtml, statsHtml, tokenHtml } from "./card";
 import type { ResolveResult, SightingItem, SubmitResult, TweetSignals } from "./types";
 
 // One shadow-DOM host so X's CSS cannot touch the card.
@@ -192,6 +192,28 @@ card.addEventListener("pointerup", endDrag);
 card.addEventListener("pointercancel", endDrag);
 addEventListener("resize", () => { if (dragged && card.classList.contains("open")) clampCard(); });
 
+// "Details" open/closed is remembered across cards and browser restarts.
+let detailsOpen = false;
+try {
+  chrome.storage?.local?.get?.("details")?.then?.((v: Record<string, unknown>) => { detailsOpen = v?.details === true; })?.catch?.(() => {});
+} catch { /* storage unavailable */ }
+
+function setDetails(open: boolean) {
+  detailsOpen = open;
+  card.classList.toggle("expanded", open);
+  const b = card.querySelector<HTMLButtonElement>(".more");
+  if (b) { b.textContent = open ? "Hide details ⌃" : "Details ⌄"; b.setAttribute("aria-expanded", String(open)); }
+  try { chrome.storage?.local?.set?.({ details: open }); } catch { /* ignore */ }
+  if (lastAnchor) placeCard(lastAnchor);
+}
+
+// Clicks inside the card that survive re-renders: the Details toggle and the ⓘ note.
+card.addEventListener("click", (e) => {
+  const t = e.target as Element | null;
+  if (t?.closest(".more")) { e.preventDefault(); e.stopPropagation(); setDetails(!detailsOpen); return; }
+  if (t?.closest(".info")) { e.preventDefault(); e.stopPropagation(); card.querySelector(".note")?.classList.toggle("show"); }
+});
+
 async function showCard(q: string, anchor: Element, refresh = false, flash = "") {
   lastAnchor = anchor;
   if (!refresh) dragged = false;
@@ -210,25 +232,34 @@ async function showCard(q: string, anchor: Element, refresh = false, flash = "")
     const msg = res.error === "not found" ? `No Solana pool found for ${escapeHtml(q)}` : `Could not load ${escapeHtml(q)}: ${escapeHtml(res.error)}`;
     card.innerHTML = messageHtml(msg, pinned);
     wirePin();
-  card.querySelector(".info")?.addEventListener("click", (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    card.querySelector(".note")?.classList.toggle("show");
-  });
     placeCard(anchor);
     return;
   }
   const p = res.pool;
   const symbol = escapeHtml(p.name.split(" / ")[0] ?? p.name);
+  const tl = res.timeline ?? null;
+  const st = res.sinceTweet ?? null;
+  // First view = the 3-second decision. Everything else sits under "Details", which remembers
+  // whether the user left it open.
   card.innerHTML = `
     <div class="top"><div class="glow"></div>${brandHtml(pinned)}${tokenHtml(p, symbol, res.imageUrl ?? null)}
       ${res.ambiguous ? `<div class="amb">Unverified match. Other tokens use this ticker: ${res.alternatives.map((a) => escapeHtml(a.name)).join(", ") || "none listed"}</div>` : ""}
     </div>
-    ${heroHtml(res.sinceTweet ?? null, res.sinceTweetError ?? (t === undefined ? "tweet time not found on the page" : null), badgesHtml(res.timeline ?? null, res.frontRun ?? null, res.frontRunError ?? null))}
+    ${heroHtml(st, res.sinceTweetError ?? (t === undefined ? "tweet time not found on the page" : null), badgesHtml(tl, res.frontRun ?? null, res.frontRunError ?? null))}
     ${statsHtml(p)}
-    ${callersHtml(res.timeline ?? null, res.timelineError ?? null, res.recordSkipped ?? null).replace(/<\/div>$/, `${earlierHtml()}</div>`)}
-    ${frontRunHtml(res.frontRun ?? null)}
+    ${firstCallerHtml(tl)}
+    ${detailsToggleHtml(detailsOpen)}
+    <div class="details">
+      ${st ? chartHtml(st.path ?? [], st.peakSinceTweet) : ""}
+      ${callersHtml(tl, res.timelineError ?? null, res.recordSkipped ?? null).replace(/<\/div>$/, `${earlierHtml()}</div>`)}
+      ${frontRunHtml(res.frontRun ?? null)}
+      ${safetyHtml(res.safety ?? null)}
+      ${poolHtml(p)}
+    </div>
     ${footHtml(res.coingeckoUrl)}`;
+  card.classList.toggle("expanded", detailsOpen);
+  // A pending "Add the tweet" result lives in Details: open it so the user sees it.
+  if (flash && !detailsOpen) setDetails(true);
   wirePin();
   card.querySelector<HTMLImageElement>("img.logo")?.addEventListener("error", (e) => {
     const img = e.currentTarget as HTMLImageElement;
@@ -244,6 +275,10 @@ async function showCard(q: string, anchor: Element, refresh = false, flash = "")
     if (box && m) { box.open = true; m.textContent = flash; m.className = "msg ok"; }
   }
   placeCard(anchor);
+  card.querySelector<HTMLButtonElement>(".copyca")?.addEventListener("click", async (e) => {
+    const b = e.currentTarget as HTMLButtonElement;
+    try { await navigator.clipboard.writeText(p.tokenAddress); b.textContent = "Copied"; } catch { b.textContent = "Copy failed"; }
+  });
   const caEl = card.querySelector<HTMLElement>(".ca");
   caEl?.addEventListener("click", async () => {
     const btn = caEl.querySelector<HTMLElement>(".copy")!;

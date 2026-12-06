@@ -84,7 +84,9 @@ describe("content script", () => {
       ok: true,
       pool: { poolAddress: "P", name: "$WIF / SOL", dex: "raydium", tokenAddress: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm",
         priceUsd: 2.5, liquidityUsd: 3_080_000, poolCreatedAt: "2023-11-20T00:00:00Z",
-        change24hPct: -19.47, volume24hUsd: 8_400_000, marketCapUsd: 109_100_000, fdvUsd: 109_200_000 },
+        change5mPct: 0.4, change1hPct: -2.1, change24hPct: -19.47, volume24hUsd: 8_400_000, marketCapUsd: 109_100_000, fdvUsd: 109_200_000,
+        txns1h: { buys: 212, sells: 1830, buyers: 150, sellers: 900 } },
+      safety: { holders: 228000, top10Pct: 23.5, mintAuthority: "revoked", freezeAuthority: "active", updatedAt: null },
       confidence: "high", ambiguous: false, alternatives: [], coingeckoUrl: "https://www.coingecko.com/en/coins/dogwifcoin",
       sinceTweet: { tweetedAt: "2026-12-05T10:02:00Z", priceAtTweet: 1, candleAt: "2026-12-05T10:00:00Z", changePct: 150, peakSinceTweet: 3, path: [1, 1.5, 3, 2.5] },
       attribution: "Data by CoinGecko API",
@@ -100,12 +102,20 @@ describe("content script", () => {
     expect(send).toHaveBeenLastCalledWith({ type: "resolve", q: "$FULL", t: Date.parse("2026-12-05T10:02:00Z") / 1000 });
     const host = [...document.documentElement.children].find((e) => (e as HTMLElement).shadowRoot) as HTMLElement;
     const text = host.shadowRoot!.querySelector(".card")!.textContent!.replace(/\s+/g, " ");
-    for (const s of ["$WIF", "▼ 19.5% 24h", "EKpQ…zcjm", "Mcap", "$109.10M", "Vol 24h", "Since this tweet", "At tweet $1.00", "+150%", "▲ Peak $3.00", "View on CoinGecko", "Data by CoinGecko API"]) {
+    for (const s of ["$WIF", "5m ▲ 0.4%", "1h ▼ 2.1%", "24h ▼ 19.5%", "Buy/Sell 1h", "212/1.8K", "Top 10", "23.5%", "228K", "Revoked", "Active", "raydium", "Details", "EKpQ…zcjm", "Mcap", "$109.10M", "Vol 24h", "Since this tweet", "At tweet $1.00", "+150%", "▲ Peak $3.00", "View on CoinGecko", "Data by CoinGecko API"]) {
       expect(text).toContain(s);
     }
     const c = host.shadowRoot!.querySelector(".card")!;
     expect(c.querySelectorAll(".bars span")).toHaveLength(4);
     expect(c.querySelectorAll(".bars span.pk")).toHaveLength(1);
+    // Chart, callers and safety sit under Details, closed by default; the toggle opens it.
+    expect(c.querySelector(".details .bars")).not.toBeNull();
+    expect(c.classList.contains("expanded")).toBe(false);
+    c.querySelector<HTMLButtonElement>(".more")!.click();
+    expect(c.classList.contains("expanded")).toBe(true);
+    expect(c.querySelector(".more")!.textContent).toContain("Hide details");
+    c.querySelector<HTMLButtonElement>(".more")!.click();
+    expect(c.classList.contains("expanded")).toBe(false);
   });
 
   it("explains a missing since-tweet section and falls back to an initial when there is no logo", async () => {

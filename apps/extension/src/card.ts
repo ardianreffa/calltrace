@@ -2,7 +2,7 @@
 // white light grotesk type, small mono labels. Pure render helpers; behaviour lives in content.ts.
 
 import { age, shortDate, usd } from "./format";
-import type { FrontRunCheck, PoolSummary, SinceTweet, Timeline, TimelineEntry } from "./types";
+import type { FrontRunCheck, PoolSummary, SinceTweet, Timeline, TimelineEntry, TokenSafety } from "./types";
 
 export const ATTRIBUTION = "Data by CoinGecko API";
 
@@ -122,7 +122,21 @@ export const CARD_CSS = `
   .note{display:none;margin-top:6px;font-size:10.5px} .note.show{display:block}
   .earlier{margin-top:6px;font-size:11.5px}
   .fr{padding:10px 14px 0} .frbox{margin-top:6px;padding:9px 11px} .frbox .t{font-size:13px} .frbox p{font-size:11.5px;margin-top:3px} .frbox .ev{margin-top:4px;line-height:1.5} .frbox .ev>span{white-space:nowrap} .frbox .ft{margin-top:5px}
-  .foot{margin-top:10px;padding:9px 14px 10px} .foot a{font-size:11.5px} .foot .attr{font-size:9px}
+  .foot{margin-top:10px;padding:9px 14px 10px} .foot a{font-size:11.5px} .foot .attr{font-size:9px}  .price .d{display:flex;gap:7px;justify-content:flex-end;font-size:9.5px} .price .d i{font-style:normal;color:rgba(255,255,255,.5)}
+  .amber{color:#F5B83D} .sl{color:rgba(255,255,255,.35);margin:0 1px}
+  .fc{display:flex;align-items:center;gap:8px;margin:8px 14px 0;font-size:13px}
+  .fc .k{font-size:8.5px;color:rgba(255,255,255,.55);text-transform:uppercase;letter-spacing:.08em;flex:none}
+  .fc .h{display:flex;align-items:center;gap:5px;flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .fc .d{font:400 9.5px ${MONO};color:rgba(255,255,255,.5);text-transform:uppercase;white-space:nowrap} .fc .p{min-width:52px;text-align:right}
+  .more{display:block;width:calc(100% - 28px);margin:10px 14px 0;padding:7px 0;border:1px solid rgba(141,198,63,.35);border-radius:6px;background:rgba(141,198,63,.06);
+    color:#A6E05A;font:500 10px ${MONO};letter-spacing:.08em;text-transform:uppercase;cursor:pointer}
+  .more:hover{background:rgba(141,198,63,.14);border-color:#A6E05A}
+  .details{display:none} .card.expanded .details{display:block}
+  .details .chart{margin:10px 14px 0}
+  .stats.mini{margin:6px 0 0}
+  .kvline{display:flex;align-items:center;gap:12px;margin-top:6px;font-size:12px;flex-wrap:wrap} .kvline i{font-style:normal;font-size:8.5px;color:rgba(255,255,255,.55);text-transform:uppercase;margin-right:3px}
+  .copyca{margin-left:auto;background:none;border:1px solid rgba(255,255,255,.2);border-radius:5px;color:#fff;font:500 9.5px ${MONO};letter-spacing:.05em;text-transform:uppercase;padding:4px 7px;cursor:pointer}
+  .copyca:hover{border-color:#A6E05A;color:#A6E05A}
 `;
 
 const MARK = `<span class="mark" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#050605" stroke-width="2.6"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/></svg></span>`;
@@ -152,18 +166,23 @@ export function logoHtml(url: string | null, symbol: string): string {
 
 export const shortAddr = (a: string) => (a.length > 12 ? `${a.slice(0, 4)}…${a.slice(-4)}` : a);
 
+// One small change chip, e.g. "1h +2.4%", green or red.
+function chg(label: string, v: number | null | undefined): string {
+  if (v === null || v === undefined) return "";
+  return `<span class="${v >= 0 ? "up" : "down"}"><i>${label}</i> ${v >= 0 ? "▲" : "▼"} ${pct(Math.abs(v)).replace(/^\+/, "")}</span>`;
+}
+
 export function tokenHtml(p: PoolSummary, symbol: string, imageUrl: string | null): string {
-  const ch = p.change24hPct ?? null;
-  const delta = ch === null ? "" : `<div class="d ${ch >= 0 ? "up" : "down"}">${ch >= 0 ? "▲" : "▼"} ${pct(Math.abs(ch)).replace(/^\+/, "")} 24h</div>`;
+  const chips = [chg("5m", p.change5mPct), chg("1h", p.change1hPct), chg("24h", p.change24hPct)].filter(Boolean).join("");
   return `<div class="tok"><div class="l">${logoHtml(imageUrl, symbol)}<div style="min-width:0">
       <div class="sym">${symbol}</div>
       <div class="ca" title="Click to copy the contract address">${escapeHtml(shortAddr(p.tokenAddress))}<button class="copy" type="button" aria-label="Copy contract address">${COPY}</button></div>
     </div></div>
-    <div class="price"><div class="v">${usd(p.priceUsd)}</div>${delta}</div></div>`;
+    <div class="price"><div class="v">${usd(p.priceUsd)}</div>${chips ? `<div class="d">${chips}</div>` : ""}</div></div>`;
 }
 
 // Stepped bars from the price path since the tweet, with the peak tagged.
-function chartHtml(path: number[], peak: number | null): string {
+export function chartHtml(path: number[], peak: number | null): string {
   if (path.length < 2) return "";
   const lo = Math.min(...path);
   const hi = Math.max(...path);
@@ -188,7 +207,6 @@ export function heroHtml(st: SinceTweet | null, error: string | null, badges = "
   return `<div class="hero">
     <div class="lab mono"><span>Since this tweet · ${escapeHtml(age(st.tweetedAt))}</span><span>At tweet ${usd(st.priceAtTweet)}</span></div>
     <div class="hrow"><div class="big">${big}</div>${side}</div>
-    ${chartHtml(st.path ?? [], st.peakSinceTweet)}
   </div>`;
 }
 
@@ -221,13 +239,64 @@ export function badgesHtml(tl: Timeline | null, fr: FrontRunCheck | null, frErro
 
 export function statsHtml(p: PoolSummary): string {
   const cap: [string, number | null] = p.marketCapUsd ? ["Mcap", p.marketCapUsd] : ["FDV", p.fdvUsd ?? null];
+  const t = p.txns1h ?? null;
+  const bs = t
+    ? `<span class="up">${compact(t.buys)}</span><span class="sl">/</span><span class="down">${compact(t.sells)}</span>`
+    : "n/a";
+  const bsTitle = t
+    ? `Last hour: ${t.buys} buys, ${t.sells} sells${t.buyers !== null && t.sellers !== null ? ` (${t.buyers} buyers, ${t.sellers} sellers)` : ""}`
+    : "Buys / sells in the last hour";
   const kv: [string, string, string][] = [
     [cap[0], usd(cap[1]), p.marketCapUsd ? "Market cap" : "Fully diluted valuation"],
     ["Liq", usd(p.liquidityUsd), "Liquidity"],
     ["Vol 24h", usd(p.volume24hUsd ?? null), "Volume 24h"],
-    ["Age", age(p.poolCreatedAt), "Pool age"],
+    ["Buy/Sell 1h", bs, bsTitle],
   ];
-  return `<div class="stats">${kv.map(([k, v, full]) => `<div title="${full}"><div class="k mono">${k}</div><div class="v">${v}</div></div>`).join("")}</div>`;
+  return `<div class="stats">${kv.map(([k, v, full]) => `<div title="${escapeHtml(full)}"><div class="k mono">${k}</div><div class="v">${v}</div></div>`).join("")}</div>`;
+}
+
+// 1234 -> 1.2K, for tight cells.
+function compact(n: number): string {
+  return n >= 10_000 ? `${Math.round(n / 1000)}K` : n >= 1000 ? `${(n / 1000).toFixed(1)}K` : String(n);
+}
+
+// First view: the earliest credible caller on one line.
+export function firstCallerHtml(tl: Timeline | null): string {
+  const e = tl ? (tl.credible ?? tl.first)[0] : undefined;
+  if (!tl || !e) return `<div class="fc"><span class="k mono">First caller</span><span class="mut">${tl ? "none yet" : "n/a"}</span></div>`;
+  const p = e.changeSinceCallPct;
+  return `<div class="fc" title="${escapeHtml(e.priceAtTweet !== null ? `Called at ${usd(e.priceAtTweet)}` : "")}"><span class="k mono">First caller</span>
+    <span class="h">@${escapeHtml(e.handle)}${e.verified ? TICK : ""}</span><span class="d">${escapeHtml(when(e))}</span>
+    <span class="p ${p === null ? "mut" : p >= 0 ? "up" : "down"}">${p === null ? "–" : pct(p)}</span></div>`;
+}
+
+// Details: holder concentration and mint/freeze authority, when CoinGecko has them.
+export function safetyHtml(sf: TokenSafety | null): string {
+  if (!sf) return `<div class="sec"><div class="hd mono"><span>Holders &amp; authority</span></div><div class="line mut">Not available for this token</div></div>`;
+  const top = sf.top10Pct;
+  const topCls = top === null ? "mut" : top >= 50 ? "down" : top >= 30 ? "amber" : "up";
+  const auth = (v: TokenSafety["mintAuthority"]) =>
+    v === null ? `<span class="mut">n/a</span>` : v === "revoked" ? `<span class="up">Revoked</span>` : `<span class="down">Active</span>`;
+  const cells: [string, string, string][] = [
+    ["Top 10", top === null ? `<span class="mut">n/a</span>` : `<span class="${topCls}">${top.toFixed(1)}%</span>`, "Share of supply held by the 10 largest wallets (includes exchange and treasury wallets)"],
+    ["Holders", sf.holders === null ? `<span class="mut">n/a</span>` : compact(sf.holders), "Number of holders"],
+    ["Mint", auth(sf.mintAuthority), "Mint authority: Active means new tokens can still be minted"],
+    ["Freeze", auth(sf.freezeAuthority), "Freeze authority: Active means wallets can be frozen"],
+  ];
+  return `<div class="sec"><div class="hd mono"><span>Holders &amp; authority</span><span>CoinGecko beta</span></div>
+    <div class="stats mini">${cells.map(([k, v, full]) => `<div title="${escapeHtml(full)}"><div class="k mono">${k}</div><div class="v">${v}</div></div>`).join("")}</div></div>`;
+}
+
+// Details: pool facts and links.
+export function poolHtml(p: PoolSummary): string {
+  const pair = `https://www.geckoterminal.com/solana/pools/${encodeURIComponent(p.poolAddress)}`;
+  return `<div class="sec"><div class="hd mono"><span>Pool</span><span>${escapeHtml(p.name)}</span></div>
+    <div class="kvline"><span><i class="mono">Age</i> ${age(p.poolCreatedAt)}</span><span><i class="mono">DEX</i> ${escapeHtml(p.dex ?? "n/a")}</span>
+    <a href="${pair}" target="_blank" rel="noopener">Pair ↗</a><button class="copyca" type="button">Copy contract</button></div></div>`;
+}
+
+export function detailsToggleHtml(open: boolean): string {
+  return `<button class="more" type="button" aria-expanded="${open}">${open ? "Hide details ⌃" : "Details ⌄"}</button>`;
 }
 
 function after(mins: number | null): string {
