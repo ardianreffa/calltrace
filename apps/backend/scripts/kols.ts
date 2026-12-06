@@ -1,6 +1,7 @@
 // KOL wallet tools, run locally with the keys in apps/backend/.env (never commit or paste them).
 //
 //   npm run kols:seed -- scripts/kol-wallets.json   add publicly attributed wallets to kol_wallets
+//   npm run kols:remove -- <handle>                 remove a handle's wallets (e.g. suspended account)
 //   npm run kols:scan                              list each KOL wallet's buys of the last 7 days and
 //                                                   run the front-run check on every recorded call
 //                                                   by that handle, to find REAL cases with evidence
@@ -47,6 +48,13 @@ async function seed(file: string) {
     body: JSON.stringify(ok.map((r) => ({ handle: r.handle.replace(/^@/, ""), wallet: r.wallet, source_url: r.source_url }))),
   });
   console.log(`Added or updated ${ok.length} KOL wallet(s).`);
+}
+
+async function remove(handle: string) {
+  const h = handle.replace(/^@/, "");
+  if (!HANDLE.test(h)) return console.log(`Not a valid X handle: ${handle}`);
+  const gone = (await rest(`kol_wallets?handle=ilike.${h}`, { method: "DELETE", headers: { Prefer: "return=representation" } })) as any[] | null;
+  console.log(gone && gone.length ? `Removed ${gone.length} wallet(s) of @${h}.` : `No wallets found for @${h}.`);
 }
 
 const isoMin = (ms: number) => new Date(ms).toISOString().slice(0, 16);
@@ -101,5 +109,6 @@ async function scan() {
 
 const [cmd, arg] = process.argv.slice(2);
 if (cmd === "seed" && arg) await seed(arg);
+else if (cmd === "remove" && arg) await remove(arg);
 else if (cmd === "scan") await scan();
-else console.log("usage: kols.ts seed <file.json> | kols.ts scan");
+else console.log("usage: kols.ts seed <file.json> | kols.ts remove <handle> | kols.ts scan");
