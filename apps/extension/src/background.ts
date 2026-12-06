@@ -77,10 +77,10 @@ chrome.runtime.onMessage.addListener((msg: ResolveRequest | SightingsRequest | S
     return true;
   }
   if (msg?.type === "calllog") {
-    fetch(`${__CALLTRACE_API__}/calllog?handle=${encodeURIComponent(String(msg.handle ?? ""))}`, { signal: AbortSignal.timeout(15_000) })
+    fetch(`${__CALLTRACE_API__}/calllog?handle=${encodeURIComponent(String(msg.handle ?? ""))}`, { signal: AbortSignal.timeout(20_000) })
       .then(async (res) => {
         const body = await res.json().catch(() => ({}));
-        reply(res.ok ? { ok: true, ...body } : { ok: false, error: body.error ?? `HTTP ${res.status}` });
+        reply(res.ok ? { ok: true, ...body } : { ok: false, error: body.error ?? (res.status === 404 ? "backend has no /calllog yet: pull and restart the backend" : `HTTP ${res.status}`) });
       })
       .catch((e) => reply({ ok: false, error: String(e) }));
     return true;

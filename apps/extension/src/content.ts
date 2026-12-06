@@ -540,7 +540,7 @@ const CASHTAG_TEXT = /^\$[A-Za-z][A-Za-z0-9_]{0,14}$/;
 // Tweet text containers. X has used data-testid="tweetText"; div[lang] inside an article is a fallback.
 const TEXT_SELECTOR = '[data-testid="tweetText"], article div[lang]';
 
-const stats = { scans: 0, textBlocks: 0, cashtagPills: 0, caPills: 0, sightingsQueued: 0, sightingsSent: 0, sightingsRecorded: 0 };
+const stats: Record<string, number | string> & { scans: number; textBlocks: number; cashtagPills: number; caPills: number; sightingsQueued: number; sightingsSent: number; sightingsRecorded: number } = { callLog: "", scans: 0, textBlocks: 0, cashtagPills: 0, caPills: 0, sightingsQueued: 0, sightingsSent: 0, sightingsRecorded: 0 };
 
 // Passive sighting: every cashtag tweet that scrolls past (feed, search, profile) is sent in
 // batches, so the first-caller history grows without anyone hovering. Only public data is sent:
@@ -690,7 +690,19 @@ function scanProfile() {
     "font:500 10.5px/16px 'CT JetBrains Mono','JetBrains Mono',ui-monospace,Menlo,monospace;letter-spacing:.06em";
   chip.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); void showCallLog(prof.handle, chip); });
   prof.anchor.after(chip);
-  void loadCallLog(prof.handle).then((r) => { if (r.ok && r.count > 0 && chip.isConnected) chipFill(chip, r); });
+  void loadCallLog(prof.handle).then((r) => {
+    stats.callLog = r.ok ? `@${prof.handle}: ${r.count} call(s)` : `@${prof.handle}: ${r.error}`;
+    console.info(`[Calltrace] call log ${stats.callLog}${r.ok && r.count === 0 ? " (chip hidden: no calls seen yet)" : ""}`);
+    // Local builds: show why the chip is missing right on the profile.
+    if (__CALLTRACE_DEBUG__ && chip.isConnected && !(r.ok && r.count > 0)) {
+      chip.textContent = `CALL LOG (debug) · ${r.ok ? "0 calls seen for this handle" : r.error}`;
+      chip.style.display = "inline-flex";
+      chip.style.opacity = ".7";
+    }
+    if (r.ok && r.count > 0 && chip.isConnected) { chip.style.opacity = "1"; chipFill(chip, r); }
+    // X can re-render the header while we wait: fill the chip that is on the page now.
+    else if (r.ok && r.count > 0) { const now = document.querySelector<HTMLElement>('[data-calltrace="calllog"]'); if (now && now.dataset.handle === prof.handle) chipFill(now, r); }
+  });
 }
 
 function scan() {

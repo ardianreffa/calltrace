@@ -296,37 +296,44 @@ export function createApp(
     const handle = (c.req.query("handle") ?? "").trim().replace(/^@/, "");
     if (!HANDLE.test(handle)) return c.json({ error: "invalid handle" }, 400);
     const log = await callLogCache.wrap(`log:${handle.toLowerCase()}`, async () => {
-      const groups = groupCalls(await store.callsByHandle(handle, 200)).slice(0, 30);
-      const wallets = await store.kolWallets(handle);
+      const [rows, wallets] = await Promise.all([store.callsByHandle(handle, 200), store.kolWallets(handle)]);
+      const groups = groupCalls(rows).slice(0, 30);
+      console.info(`[calltrace] call log @${handle}: ${rows.length} row(s), ${groups.length} token(s), ${wallets.length} wallet(s)`);
       const pools = [...new Set(groups.map((g) => g.first.poolAddress).filter((p): p is string => !!p))];
-      const byPool = new Map<string, ReturnType<typeof toPoolSummary>>();
-      if (pools.length) {
+      // Prices, price fills and front-run checks all run at the same time.
+      const pricesP = (async () => {
+        const byPool = new Map<string, ReturnType<typeof toPoolSummary>>();
+        if (!pools.length) return byPool;
         try {
           const res = await withTimeout(cg().poolsMulti(pools), PART_MS.info, "prices");
           for (const raw of res.data ?? []) { const p = toPoolSummary(raw); byPool.set(p.poolAddress, p); }
         } catch (err) {
           console.warn("[calltrace] call log prices failed:", err instanceof Error ? err.message : err);
         }
-      }
+        return byPool;
+      })();
       const entries: CallLogEntry[] = await Promise.all(groups.map(async ({ first, mentions }) => {
-        const pool = first.poolAddress ? byPool.get(first.poolAddress) : undefined;
-        const priceNow = pool?.priceUsd ?? null;
         const t = Math.floor(Date.parse(first.tweetedAt) / 1000);
-        let priceAtTweet = first.priceAtTweet;
-        if (priceAtTweet === null && first.poolAddress) {
+        const atTweetP = (async () => {
+          if (first.priceAtTweet !== null || !first.poolAddress) return first.priceAtTweet;
           try {
-            const st = await withTimeout(sinceCache.wrap(`since:${first.poolAddress}:${Math.floor(t / 60)}`, () => sinceTweet(cg(), first.poolAddress!, t, priceNow)), PART_MS.since, "price history");
-            if (st) { priceAtTweet = st.priceAtTweet; store.setPrice(first.tweetId, first.tokenAddress, st.priceAtTweet).catch(() => {}); }
-          } catch { /* left without a change */ }
-        }
-        let frontRun: CallLogEntry["frontRun"] = null;
-        if (wallets.length) {
+            // Own key: this lookup has no current price, so it must not stand in for the card's.
+            const m = Math.floor(t / 60);
+            const st = sinceCache.get(`since:${first.poolAddress}:${m}`) ?? await withTimeout(sinceCache.wrap(`sincecl:${first.poolAddress}:${m}`, () => sinceTweet(cg(), first.poolAddress!, t, null)), PART_MS.since, "price history");
+            if (st) store.setPrice(first.tweetId, first.tokenAddress, st.priceAtTweet).catch(() => {});
+            return st?.priceAtTweet ?? null;
+          } catch { return null; }
+        })();
+        const frontRunP: Promise<CallLogEntry["frontRun"]> = (async () => {
+          if (!wallets.length) return null;
           const key = `fr:${wallets.map((w) => w.wallet).sort().join(",")}:${first.tokenAddress}:${first.tweetId}`;
           try {
-            const fr = await withTimeout(frontRunCache.wrap(key, () => checkFrontRun(cg(), handle, wallets, first.tokenAddress, t)), PART_MS.frontRun, "front-run check");
-            frontRun = fr.status;
-          } catch { frontRun = "pending"; }
-        }
+            return (await withTimeout(frontRunCache.wrap(key, () => checkFrontRun(cg(), handle, wallets, first.tokenAddress, t)), PART_MS.frontRun, "front-run check")).status;
+          } catch { return "pending"; }
+        })();
+        const [byPool, priceAtTweet, frontRun] = await Promise.all([pricesP, atTweetP, frontRunP]);
+        const pool = first.poolAddress ? byPool.get(first.poolAddress) : undefined;
+        const priceNow = pool?.priceUsd ?? null;
         return {
           tokenAddress: first.tokenAddress,
           poolAddress: first.poolAddress,
