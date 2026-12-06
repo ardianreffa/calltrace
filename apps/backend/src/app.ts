@@ -418,7 +418,8 @@ export function createApp(
       if (pools.length) {
         try {
           const res = await withTimeout(cg().poolsMulti(pools.slice(0, 30)), PART_MS.info, "prices");
-          const byPool = new Map((res.data ?? []).map((raw: any) => { const p = toPoolSummary(raw); return [p.poolAddress, p] as const; }));
+          const byPool = new Map<string, ReturnType<typeof toPoolSummary>>();
+          for (const raw of res.data ?? []) { const p = toPoolSummary(raw); byPool.set(p.poolAddress, p); }
           for (const f of found) {
             const p = f.poolAddress ? byPool.get(f.poolAddress) : undefined;
             if (!p) continue;
