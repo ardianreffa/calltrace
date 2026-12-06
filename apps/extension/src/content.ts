@@ -177,7 +177,9 @@ function clampCard() {
 
 card.addEventListener("pointerdown", (e) => {
   const t = e.target as Element | null;
-  if (e.button !== 0 || !t?.closest(".brand") || t.closest("button, a, input")) return;
+  // The whole header (brand row, token name and price, or the Call Log title) drags the card,
+  // so nobody has to aim at the small grip. Buttons, links and inputs inside it still click.
+  if (e.button !== 0 || !t?.closest(".top, .brand") || t.closest("button, a, input, .amb")) return;
   e.preventDefault();
   const r = card.getBoundingClientRect();
   drag = { dx: e.clientX - r.left, dy: e.clientY - r.top, id: e.pointerId };

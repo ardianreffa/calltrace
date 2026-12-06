@@ -31,7 +31,8 @@ export const CARD_CSS = `
   .glow{position:absolute;left:-40px;right:-40px;top:-120px;height:250px;pointer-events:none;
     background:radial-gradient(50% 50% at 50% 50%,rgba(166,224,90,.55) 0%,rgba(141,198,63,.28) 35%,rgba(141,198,63,.06) 62%,rgba(5,6,5,0) 75%)}
   .brand{position:relative;display:flex;cursor:grab;user-select:none;touch-action:none;justify-content:space-between;align-items:center}
-  .card.dragging,.card.dragging .brand{cursor:grabbing;user-select:none} .brand button{cursor:pointer}
+  .top{cursor:grab;user-select:none;touch-action:none} .top button,.top a{cursor:pointer}
+  .card.dragging,.card.dragging .brand,.card.dragging .top{cursor:grabbing;user-select:none} .brand button{cursor:pointer}
   .grip{display:inline-flex;align-items:center;justify-content:center;width:14px;height:22px;margin-left:-4px;color:rgba(255,255,255,.85);transition:color .15s}
   .brand:hover .grip,.card.dragging .grip{color:#A6E05A}
   .brand .l,.brand .r{display:flex;align-items:center;gap:7px}

@@ -78,6 +78,13 @@ describe("hover intent", () => {
     await wait(400);
     expect(card.classList.contains("open")).toBe(true);
     expect([card.style.left, card.style.top]).toEqual([left, top]);
+    // The whole header drags, not only the brand row; buttons inside it do not.
+    const header = card.querySelector<HTMLElement>(".top")!;
+    header.dispatchEvent(ev("pointerdown", 150, 120));
+    expect(card.classList.contains("dragging")).toBe(true);
+    card.dispatchEvent(ev("pointerup", 150, 120));
+    card.querySelector(".top button")?.dispatchEvent(ev("pointerdown", 150, 120));
+    expect(card.classList.contains("dragging")).toBe(false);
     document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
     expect(card.classList.contains("open")).toBe(false);
   });
