@@ -56,7 +56,7 @@
 
         <!-- Hero card: built in HTML, real case figures only -->
         <div class="hero-card-wrap reveal">
-          <article class="ct-card" aria-label="Calltrace card example: TIGRINO">
+          <article class="ct-card" id="hero-card" aria-label="Calltrace card, real case">
             <div class="ct-glow" aria-hidden="true"></div>
             <div class="ct-top">
               <span class="mark sm" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.2" fill="none" stroke="#050605" stroke-width="1.6"/><circle cx="8" cy="8" r="2" fill="#050605"/></svg></span>
@@ -64,15 +64,15 @@
               <span class="mono chip">SOLANA</span>
             </div>
             <div class="ct-token">
-              <span class="ct-logo">T</span>
+              <span class="ct-logo" id="hc-logo">T</span>
               <div>
-                <div class="ct-sym">$TIGRINO</div>
-                <div class="mono ct-meta">CALLED BY @IMSHEEPSOL</div>
+                <div class="ct-sym" id="hc-symbol">$TIGRINO</div>
+                <div class="mono ct-meta" id="hc-meta">CALLED BY @IMSHEEPSOL</div>
               </div>
             </div>
             <div class="ct-since">
               <div class="mono ct-label">SINCE THIS TWEET</div>
-              <div class="ct-big down" data-count="-99.5" data-suffix="%">−99.5%</div>
+              <div class="ct-big down" id="hc-change" data-count="-99.5" data-suffix="%">−99.5%</div>
             </div>
             <div class="bars" aria-hidden="true">
               <i style="--h:62"></i><i style="--h:88"></i><i style="--h:100" class="peak"></i><i style="--h:71"></i><i style="--h:52"></i><i style="--h:40"></i><i style="--h:31"></i><i style="--h:22"></i><i style="--h:16"></i><i style="--h:12"></i><i style="--h:9"></i><i style="--h:7"></i><i style="--h:5"></i><i style="--h:4"></i><i style="--h:3"></i><i style="--h:3"></i><i style="--h:2"></i><i style="--h:2"></i><i style="--h:2"></i><i style="--h:1"></i>
@@ -80,7 +80,7 @@
             <div class="mono axis"><span>TWEET</span><span>NOW</span></div>
             <div class="ct-fr">
               <div class="mono fr-head">▲ FRONT-RUN INDICATION</div>
-              <p>@imsheepsol's listed wallet bought <strong>$13.8K</strong> before this tweet.</p>
+              <p id="hc-fr">@imsheepsol's listed wallet bought <strong>$13.8K</strong> before this tweet.</p>
               <p class="mono fr-note">SOLSCAN EVIDENCE ↗ · INDICATION ONLY, NOT PROOF</p>
             </div>
             <div class="ct-foot mono"><span class="green">VIEW ON COINGECKO ↗</span><span>DATA BY COINGECKO API</span></div>
@@ -163,23 +163,34 @@
       </div>
     </section>
 
-    <!-- REAL CASE -->
+    <!-- REAL CASE (rotates through live cases from the backend; TIGRINO is the fallback) -->
     <section class="section case" id="case">
       <div class="case-bg" aria-hidden="true"></div>
       <div class="wrap">
-        <p class="mono label">[ 03 ] REAL CASE</p>
-        <h2>@imsheepsol · $TIGRINO</h2>
-        <div class="stats">
-          <div class="stat reveal">
-            <div class="stat-num" data-count="13.8" data-prefix="$" data-suffix="K">$13.8K</div>
-            <p class="mono">BOUGHT BY THE CALLER'S LISTED WALLET BEFORE THE TWEET</p>
-          </div>
-          <div class="stat reveal">
-            <div class="stat-num down" data-count="-99.5" data-suffix="%">−99.5%</div>
-            <p class="mono">PRICE SINCE THE TWEET</p>
+        <div class="case-top">
+          <p class="mono label">[ 03 ] REAL CASES <span class="live" id="case-live" hidden>LIVE</span></p>
+          <div class="case-nav mono" id="case-nav" hidden>
+            <button type="button" id="case-prev" aria-label="Previous case">←</button>
+            <span id="case-pos">1 / 1</span>
+            <button type="button" id="case-next" aria-label="Next case">→</button>
           </div>
         </div>
-        <p class="case-note">Calltrace flags this as a front-run indication and links the on-chain buys on Solscan, so you can check them yourself. A wallet match is an indication, not proof of intent.</p>
+        <div class="case-body" id="case-body" aria-live="polite">
+          <h2><span id="case-handle">@imsheepsol</span> · <span id="case-symbol">$TIGRINO</span></h2>
+          <div class="stats">
+            <div class="stat reveal">
+              <div class="stat-num" id="case-bought" data-count="13.8" data-prefix="$" data-suffix="K">$13.8K</div>
+              <p class="mono">BOUGHT BY THE CALLER'S LISTED WALLET BEFORE THE TWEET</p>
+            </div>
+            <div class="stat reveal">
+              <div class="stat-num down" id="case-change" data-count="-99.5" data-suffix="%">−99.5%</div>
+              <p class="mono">PRICE SINCE THE TWEET</p>
+            </div>
+          </div>
+          <p class="mono case-links" id="case-links"></p>
+        </div>
+        <div class="case-progress" id="case-progress" hidden><i></i></div>
+        <p class="case-note">Calltrace flags these as front-run indications and links the on-chain buys on Solscan, so you can check them yourself. A wallet match is an indication, not proof of intent.</p>
       </div>
     </section>
 

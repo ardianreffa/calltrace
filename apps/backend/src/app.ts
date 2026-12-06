@@ -19,6 +19,14 @@ import { fetchExitLiquidity, type ExitLiquidity } from "./exitliq.js";
 import { HANDLE, TWEET_ID, buildTimeline, parseSignals, snowflakeToUnix, type Timeline } from "./timeline.js";
 
 const MAX_SIGHTINGS = 25;
+const CASES_BUDGET_MS = Number(process.env.CASES_BUDGET_MS ?? 20_000);
+
+interface RealCase {
+  handle: string; tokenAddress: string; poolAddress: string | null; symbol: string | null;
+  tweetId: string; tweetedAt: string; priceAtTweet: number | null; changePct: number | null;
+  status: "indication" | "bought_before"; boughtBeforeUsd: number; soldAfterUsd: number;
+  evidenceTx: string | null; sourceUrl: string | null;
+}
 // A cashtag ($WIF) or a Solana address.
 const SIGHT_QUERY = /^(\$[A-Za-z][A-Za-z0-9_]{0,14}|[1-9A-HJ-NP-Za-km-z]{32,44})$/;
 
@@ -39,6 +47,7 @@ export function createApp(
   // Best finished window so far for a lookup still running, so a timeout can show it.
   const exitProgress = new TtlCache<ExitLiquidity>(10 * 60_000);
   const pillCache = new TtlCache<any>(5 * 60_000);
+  const casesCache = new TtlCache<{ cases: RealCase[]; updatedAt: string }>(30 * 60_000);
   // Short: a cleanup (calls:audit) or new sightings should show up on the next open.
   const callLogCache = new TtlCache<CallLog>(30_000);
   const symbolCache = new TtlCache<string | null>(6 * 3600_000);
@@ -97,6 +106,7 @@ export function createApp(
     "/submit": new RateLimiter(10, 60_000),
     "/calllog": new RateLimiter(Number(process.env.RL_CALLLOG_PER_MIN ?? 30), 60_000),
     "/pill": new RateLimiter(Number(process.env.RL_PILL_PER_MIN ?? 60), 60_000),
+    "/cases": new RateLimiter(30, 60_000),
   };
   app.use("*", async (c, next) => {
     const rl = limits[new URL(c.req.url).pathname];
@@ -370,6 +380,64 @@ export function createApp(
     // A log with unfinished checks is kept only briefly, so the next open has them.
     if (log.calls.some((e) => e.frontRun === "pending")) callLogCache.set(`log:${handle.toLowerCase()}`, log, 15_000);
     return c.json({ ...log, attribution: ATTRIBUTION });
+  });
+
+  // GET /cases  Public, read-only list of real front-run indications across the KOLs that have a
+  // public wallet on file, for the landing page (rotating "real case"). Any origin may read it;
+  // it holds only public data (handle, tweet id, token, on-chain buys). Cached at the CDN.
+  app.get("/cases", async (c) => {
+    c.header("Access-Control-Allow-Origin", "*");
+    c.header("Cache-Control", "public, max-age=300, s-maxage=1800, stale-while-revalidate=86400");
+    const body = await casesCache.wrap("cases", async () => {
+      const deadline = Date.now() + CASES_BUDGET_MS;
+      const handles = await store.kolHandles(15);
+      const found: RealCase[] = [];
+      await Promise.all(handles.map(async (handle) => {
+        try {
+          const [rows, wallets] = await Promise.all([store.callsByHandle(handle, 60), store.kolWallets(handle)]);
+          if (!wallets.length) return;
+          for (const { first } of groupCalls(rows).slice(0, 6)) {
+            const left = deadline - Date.now();
+            if (left < 500) return;
+            const t = Math.floor(Date.parse(first.tweetedAt) / 1000);
+            const key = `fr:${wallets.map((w) => w.wallet).sort().join(",")}:${first.tokenAddress}:${first.tweetId}`;
+            const fr = await withTimeout(frontRunCache.wrap(key, () => checkFrontRun(cg(), handle, wallets, first.tokenAddress, t)), Math.min(left, PART_MS.frontRun), "front-run check").catch(() => null);
+            if (!fr || (fr.status !== "indication" && fr.status !== "bought_before") || fr.boughtBeforeUsd <= 0) continue;
+            found.push({
+              handle, tokenAddress: first.tokenAddress, poolAddress: first.poolAddress, symbol: null, tweetId: first.tweetId, tweetedAt: first.tweetedAt,
+              priceAtTweet: first.priceAtTweet, changePct: null, status: fr.status, boughtBeforeUsd: fr.boughtBeforeUsd, soldAfterUsd: fr.soldAfterUsd,
+              evidenceTx: fr.evidence.find((e) => e.side === "buy")?.tx ?? fr.evidence[0]?.tx ?? null, sourceUrl: fr.sourceUrl,
+            });
+          }
+        } catch (err) {
+          console.warn(`[calltrace] cases @${handle} failed:`, err instanceof Error ? err.message : err);
+        }
+      }));
+      // Prices and symbols from one multi-pool call.
+      const pools = [...new Set(found.map((f) => f.poolAddress).filter((p): p is string => !!p))];
+      if (pools.length) {
+        try {
+          const res = await withTimeout(cg().poolsMulti(pools.slice(0, 30)), PART_MS.info, "prices");
+          const byPool = new Map((res.data ?? []).map((raw: any) => { const p = toPoolSummary(raw); return [p.poolAddress, p] as const; }));
+          for (const f of found) {
+            const p = f.poolAddress ? byPool.get(f.poolAddress) : undefined;
+            if (!p) continue;
+            f.symbol = p.name.split(" / ")[0] ?? null;
+            if (p.priceUsd !== null && f.priceAtTweet) f.changePct = ((p.priceUsd - f.priceAtTweet) / f.priceAtTweet) * 100;
+          }
+        } catch (err) {
+          console.warn("[calltrace] cases prices failed:", err instanceof Error ? err.message : err);
+        }
+      }
+      const cases = found
+        .filter((f) => f.symbol && !isMajor(f.symbol))
+        .sort((a, b) => b.boughtBeforeUsd - a.boughtBeforeUsd)
+        .slice(0, 12);
+      return { cases, updatedAt: new Date().toISOString() };
+    });
+    // An empty answer (cold start, slow API) is retried soon instead of held for 30 minutes.
+    if (!body.cases.length) { casesCache.set("cases", body, 60_000); c.header("Cache-Control", "public, max-age=60, s-maxage=60"); }
+    return c.json({ ...body, note: "Indication only, not proof.", attribution: ATTRIBUTION });
   });
 
   // GET /pill?q=$WIF&ca=&tweet=&handle=  A light answer for the label on a tweet's pill: price

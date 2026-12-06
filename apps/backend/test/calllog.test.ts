@@ -55,3 +55,29 @@ describe("isMajor", () => {
     for (const s of ["BONK", "WIF", "Fartcoin", "mihao", "ANSEM", "JUP"]) expect(isMajor(s)).toBe(false);
   });
 });
+
+describe("GET /cases", () => {
+  it("lists front-run indications across KOLs with a wallet, biggest buy first, readable from any origin", async () => {
+    const W = "So11111111111111111111111111111111111111112";
+    const store = new MemoryStore([{ handle: "kol", wallet: W, sourceUrl: "https://example.com/proof" }]);
+    await store.upsertCall(call("2000000000000000000", "TokA", "2026-12-01T00:00:00Z", { priceAtTweet: 2 }));
+    const tweetSec = Math.floor(Date.parse("2026-12-01T00:00:00Z") / 1000);
+    const trade = (side: "buy" | "sell", dt: number, usd: number) => ({ attributes: {
+      tx_hash: `tx_${side}_${dt}`, block_timestamp: new Date((tweetSec + dt) * 1000).toISOString(), volume_in_usd: String(usd),
+      from_token_address: side === "buy" ? "SOL" : "TokA", to_token_address: side === "buy" ? "TokA" : "SOL",
+      from_token_amount: "1", to_token_amount: "1", kind: side,
+    } });
+    const multi = { data: [{ attributes: { address: "pool_TokA", name: "AAA / SOL", base_token_price_usd: "0.01" }, relationships: { base_token: { data: { id: "solana_TokA" } } } }] };
+    const { client } = fakeClient({
+      "/onchain/networks/solana/pools/multi/": multi,
+      [`/onchain/networks/solana/wallets/${W}/trades`]: { data: [trade("buy", -3600, 13800), trade("sell", 3600, 9000)] },
+    });
+    const app = createApp(() => client, store);
+    const res = await app.request("/cases", { headers: { Origin: "https://calltrace-web.vercel.app" } });
+    expect(res.headers.get("access-control-allow-origin")).toBe("*");
+    const body = await res.json();
+    expect(body.cases).toHaveLength(1);
+    expect(body.cases[0]).toMatchObject({ handle: "kol", symbol: "AAA", boughtBeforeUsd: 13800, changePct: -99.5 });
+    expect(body.note).toMatch(/not proof/);
+  });
+});

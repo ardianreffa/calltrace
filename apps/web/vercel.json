@@ -7,7 +7,7 @@
     { "source": "/(.*)", "headers": [
       { "key": "X-Content-Type-Options", "value": "nosniff" },
       { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
-      { "key": "Content-Security-Policy", "value": "default-src 'self'; img-src 'self' data:; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'none'" }
+      { "key": "Content-Security-Policy", "value": "default-src 'self'; img-src 'self' data:; connect-src 'self' https://calltrace-nine.vercel.app; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'none'" }
     ] },
     { "source": "/calltrace-extension.zip", "headers": [
       { "key": "Content-Disposition", "value": "attachment; filename=calltrace-extension.zip" }

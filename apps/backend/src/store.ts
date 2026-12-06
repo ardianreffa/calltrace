@@ -23,6 +23,8 @@ import type { KolWallet } from "./frontrun.js";
 export interface CallStore {
   kind: "supabase" | "memory";
   kolWallets(handle: string): Promise<KolWallet[]>;
+  // Handles that have a public wallet on file (for the landing page's real cases).
+  kolHandles(limit: number): Promise<string[]>;
   // Known KOL wallets among these addresses (to tag on-chain first buyers).
   kolByWallets(wallets: string[]): Promise<KolWallet[]>;
   upsertCall(call: CallRecord): Promise<void>;
@@ -41,6 +43,9 @@ export class MemoryStore implements CallStore {
   constructor(private wallets: KolWallet[] = []) {}
   async kolWallets(handle: string) {
     return this.wallets.filter((w) => w.handle.toLowerCase() === handle.toLowerCase());
+  }
+  async kolHandles(limit: number) {
+    return [...new Set(this.wallets.map((w) => w.handle))].slice(0, limit);
   }
   async kolByWallets(wallets: string[]) {
     return this.wallets.filter((w) => wallets.includes(w.wallet));
@@ -170,6 +175,15 @@ export class SupabaseStore implements CallStore {
     const res = await this.fetchImpl(`${this.url}/rest/v1/kol_wallets?${q}`, { headers: this.headers() });
     if (!res.ok) throw new Error(`supabase kol_wallets ${res.status}: ${(await res.text()).slice(0, 160)}`);
     return ((await res.json()) as any[]).map((r) => ({ handle: r.handle, wallet: r.wallet, sourceUrl: r.source_url }));
+  }
+
+  async kolHandles(limit: number): Promise<string[]> {
+    const q = new URLSearchParams({ select: "handle", limit: String(limit * 3) });
+    const res = await this.fetchImpl(`${this.url}/rest/v1/kol_wallets?${q}`, { headers: this.headers() });
+    if (!res.ok) throw new Error(`supabase kol_wallets ${res.status}: ${(await res.text()).slice(0, 160)}`);
+    const seen = new Map<string, string>();
+    for (const r of (await res.json()) as any[]) if (!seen.has(r.handle.toLowerCase())) seen.set(r.handle.toLowerCase(), r.handle);
+    return [...seen.values()].slice(0, limit);
   }
 
   async kolByWallets(wallets: string[]): Promise<KolWallet[]> {

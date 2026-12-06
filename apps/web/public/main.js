@@ -1,4 +1,4 @@
-// Scroll reveals and count-up numbers. No tracking, no external requests.
+// Scroll reveals, count-up numbers and the rotating real cases. No tracking.
 document.documentElement.classList.remove("no-js");
 const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
 const fmt = (el, v) => {
@@ -36,3 +36,96 @@ if (DEMO_VIDEO) {
     ? `<video src="${DEMO_VIDEO}" controls playsinline preload="metadata"></video>`
     : `<iframe src="${DEMO_VIDEO}" title="Calltrace demo" allow="encrypted-media; picture-in-picture" allowfullscreen loading="lazy"></iframe>`;
 }
+
+// Real cases: rotate through live front-run indications from the backend (GET /cases, public
+// data only, cached at the CDN). Falls back to the verified TIGRINO case if the API is down.
+const API = "https://calltrace-nine.vercel.app";
+const FALLBACK = [{ handle: "imsheepsol", symbol: "TIGRINO", boughtBeforeUsd: 13800, changePct: -99.5, tweetId: null, evidenceTx: null }];
+const ROTATE_MS = 7000;
+const $ = (id) => document.getElementById(id);
+const HANDLE_RE = /^[A-Za-z0-9_]{1,15}$/, TWEET_RE = /^\d{5,25}$/, TX_RE = /^[1-9A-HJ-NP-Za-km-z]{60,100}$/;
+const usdShort = (v) => (v >= 1e6 ? { n: v / 1e6, s: "M" } : v >= 1e3 ? { n: v / 1e3, s: "K" } : { n: v, s: "" });
+
+function setNum(el, value, prefix, suffix) {
+  el.dataset.count = value.toFixed(1);
+  el.dataset.prefix = prefix;
+  el.dataset.suffix = suffix;
+  el.classList.toggle("down", value < 0);
+  if (el.closest(".is-in")) countUp(el); else fmt(el, value);
+}
+
+function setChange(el, pct) {
+  if (typeof pct === "number" && Number.isFinite(pct)) setNum(el, pct, pct > 0 ? "+" : "", "%");
+  else { el.textContent = "n/a"; el.classList.toggle("down", false); }
+}
+
+function link(href, text) {
+  const a = document.createElement("a");
+  a.href = href; a.target = "_blank"; a.rel = "noopener"; a.textContent = text;
+  return a;
+}
+
+function render(c, i, n) {
+  const sym = String(c.symbol || "?").slice(0, 16).toUpperCase();
+  const bought = usdShort(c.boughtBeforeUsd);
+  $("case-handle").textContent = `@${c.handle}`;
+  $("case-symbol").textContent = `$${sym}`;
+  setNum($("case-bought"), bought.n, "$", bought.s);
+  setChange($("case-change"), c.changePct);
+  const links = $("case-links");
+  links.replaceChildren();
+  if (TWEET_RE.test(c.tweetId || "")) links.append(link(`https://x.com/${c.handle}/status/${c.tweetId}`, "VIEW THE TWEET ↗"));
+  if (TX_RE.test(c.evidenceTx || "")) links.append(link(`https://solscan.io/tx/${c.evidenceTx}`, "SOLSCAN EVIDENCE ↗"));
+  $("case-pos").textContent = `${i + 1} / ${n}`;
+  // The hero card mirrors the same case.
+  $("hc-symbol").textContent = `$${sym}`;
+  $("hc-logo").textContent = sym[0] || "?";
+  $("hc-meta").textContent = `CALLED BY @${c.handle.toUpperCase()}`;
+  setChange($("hc-change"), c.changePct);
+  const strong = document.createElement("strong");
+  strong.textContent = `$${bought.n.toFixed(1)}${bought.s}`;
+  $("hc-fr").replaceChildren(`@${c.handle}'s listed wallet bought `, strong, " before this tweet.");
+}
+
+async function startCases() {
+  let cases = FALLBACK;
+  try {
+    const res = await fetch(`${API}/cases`, { mode: "cors" });
+    if (res.ok) {
+      const body = await res.json();
+      const live = (body.cases || []).filter((c) => HANDLE_RE.test(c.handle || "") && c.symbol && c.boughtBeforeUsd > 0);
+      if (live.length) { cases = live; $("case-live").hidden = false; }
+    }
+  } catch { /* keep the fallback */ }
+  let i = 0;
+  render(cases[0], 0, cases.length);
+  if (cases.length < 2) return;
+  $("case-nav").hidden = false;
+  const prog = $("case-progress");
+  prog.hidden = false;
+  prog.style.setProperty("--dur", `${ROTATE_MS}ms`);
+  const body = $("case-body"), card = $("hero-card");
+  let timer;
+  const restart = () => {
+    prog.classList.toggle("run", false);
+    void prog.offsetWidth;
+    prog.classList.toggle("run", true);
+    timer = setTimeout(() => go(i + 1), ROTATE_MS);
+  };
+  const go = (next) => {
+    clearTimeout(timer);
+    body.classList.add("swap");
+    card.classList.add("swap");
+    setTimeout(() => {
+      i = (next + cases.length) % cases.length;
+      render(cases[i], i, cases.length);
+      body.classList.toggle("swap", false);
+      card.classList.toggle("swap", false);
+    }, reduce ? 0 : 420);
+    restart();
+  };
+  $("case-prev").addEventListener("click", () => go(i - 1));
+  $("case-next").addEventListener("click", () => go(i + 1));
+  restart();
+}
+startCases();
