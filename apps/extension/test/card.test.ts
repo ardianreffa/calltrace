@@ -97,3 +97,23 @@ describe("audit v0.10.4", () => {
     expect(some).not.toContain("Top 10");
   });
 });
+
+describe("exitLiquidityHtml", () => {
+  const ex = { windowHours: 24, wallets: 1240, atLoss: 1079, atLossPct: 87, boughtUsd: 412_000, netUsd: -298_000, trades: 900, partial: true };
+  it("shows wallets, loss share and net, with the window", async () => {
+    const { exitLiquidityHtml } = await import("../src/card");
+    const h = exitLiquidityHtml(ex, null, null).replace(/<[^>]+>/g, "");
+    expect(h).toContain("first 24h after tweet");
+    expect(h).toContain("1,240 wallets bought $412.0K");
+    expect(h).toContain("87% now at a loss");
+    expect(h).toContain("net ≈ −$298.0K");
+    expect(h).toContain("first 900 trades read");
+  });
+  it("adds the flagged KOL wallet's PnL, and hides when empty", async () => {
+    const { exitLiquidityHtml } = await import("../src/card");
+    const fr: any = { status: "bought_before", handle: "kol", pnlUsd: 1500, evidence: [] };
+    expect(exitLiquidityHtml(ex, null, fr).replace(/<[^>]+>/g, "")).toContain("@kol's wallet (bought before): PnL ≈ +$1.5K");
+    expect(exitLiquidityHtml(null, null, null)).toBe("");
+    expect(exitLiquidityHtml(null, "exit liquidity still loading, hover again in a few seconds", null)).toContain("still loading");
+  });
+});

@@ -116,6 +116,7 @@ describe("content script", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(send).toHaveBeenLastCalledWith({ type: "resolve", q: "$FULL", t: Date.parse("2026-12-05T10:02:00Z") / 1000 });
     const host = [...document.documentElement.children].find((e) => (e as HTMLElement).shadowRoot) as HTMLElement;
+    expect(p.textContent).toBe("TRACE· +150%"); // the hover labels the pill
     const text = host.shadowRoot!.querySelector(".card")!.textContent!.replace(/\s+/g, " ");
     for (const s of ["$WIF", "5m ▲ 0.4%", "1h ▼ 2.1%", "24h ▼ 19.5%", "Buy/Sell 1h", "212/1.8K", "Top 10", "23.5%", "228K", "Revoked", "Active", "raydium", "Details", "EKpQ…zcjm", "Mcap", "$109.10M", "Vol 24h", "Since this tweet", "At tweet $1.00", "+150%", "▲ Peak $3.00", "View on CoinGecko", "Data by CoinGecko API"]) {
       expect(text).toContain(s);

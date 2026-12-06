@@ -1,5 +1,5 @@
 // Service worker: the only place that talks to the Calltrace backend.
-import type { ResolveRequest, ResolveResult, SightingsRequest, SubmitRequest } from "./types";
+import type { PillRequest, ResolveRequest, ResolveResult, SightingsRequest, SubmitRequest } from "./types";
 
 declare const __CALLTRACE_API__: string;
 
@@ -50,7 +50,7 @@ function resolveParams(msg: ResolveRequest): string {
   return p.toString();
 }
 
-chrome.runtime.onMessage.addListener((msg: ResolveRequest | SightingsRequest | SubmitRequest, _sender, reply: (r: any) => void) => {
+chrome.runtime.onMessage.addListener((msg: ResolveRequest | SightingsRequest | SubmitRequest | PillRequest, _sender, reply: (r: any) => void) => {
   if (msg?.type === "submit") {
     fetch(`${__CALLTRACE_API__}/submit`, {
       method: "POST",
@@ -73,6 +73,17 @@ chrome.runtime.onMessage.addListener((msg: ResolveRequest | SightingsRequest | S
       signal: AbortSignal.timeout(30_000),
     })
       .then(async (res) => reply(res.ok ? { ok: true, ...(await res.json()) } : { ok: false, error: `HTTP ${res.status}` }))
+      .catch((e) => reply({ ok: false, error: String(e) }));
+    return true;
+  }
+  if (msg?.type === "pill") {
+    const p = new URLSearchParams({ q: String(msg.q ?? ""), tweet: String(msg.tweet ?? "") });
+    if (msg.ca && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(msg.ca)) p.set("ca", msg.ca);
+    fetch(`${__CALLTRACE_API__}/pill?${p}`, { signal: AbortSignal.timeout(8_000) })
+      .then(async (res) => {
+        const body = await res.json().catch(() => ({}));
+        reply(res.ok ? { ok: true, ...body } : { ok: false, error: body.error ?? `HTTP ${res.status}` });
+      })
       .catch((e) => reply({ ok: false, error: String(e) }));
     return true;
   }

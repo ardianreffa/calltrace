@@ -33,6 +33,16 @@ export interface FrontRunCheck {
   evidence: TradeEvidence[]; // largest first, capped
   evidenceCount?: number; // all matching trades, before the cap
   partial?: boolean; // the wallet had more trades than we paged through
+  boughtTokens?: number; // token amount bought in the before-window
+  soldTokens?: number; // token amount sold in the after-window
+}
+
+// Estimated PnL of the flagged wallet on this call: what it sold for after the tweet, plus what it
+// still holds from the pre-tweet buys at today's price, minus what it paid. Null when unknown.
+export function kolPnlUsd(fr: FrontRunCheck, priceNow: number | null): number | null {
+  if (!fr.wallet || fr.boughtBeforeUsd <= 0 || priceNow === null || fr.boughtTokens === undefined) return null;
+  const held = Math.max(0, fr.boughtTokens - (fr.soldTokens ?? 0));
+  return fr.soldAfterUsd + held * priceNow - fr.boughtBeforeUsd;
 }
 
 const num = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number(v));
@@ -41,6 +51,8 @@ const num = (v: unknown) => (v === null || v === undefined || v === "" ? null : 
 // a sell is one that gives it away. Uses token addresses, not the API's kind, to be explicit.
 export function analyzeTrades(trades: any[], token: string, tweetSec: number): Omit<FrontRunCheck, "handle" | "wallet" | "sourceUrl"> {
   const ev: TradeEvidence[] = [];
+  let boughtTokens = 0;
+  let soldTokens = 0;
   for (const t of trades) {
     const a = t.attributes ?? {};
     if (a.is_anomalous) continue;
@@ -50,6 +62,8 @@ export function analyzeTrades(trades: any[], token: string, tweetSec: number): O
     const delta = sec - tweetSec;
     if (side === "buy" && (delta > 0 || delta < -BEFORE_WINDOW_SEC)) continue;
     if (side === "sell" && (delta <= 0 || delta > AFTER_WINDOW_SEC)) continue;
+    if (side === "buy") boughtTokens += num(a.to_token_amount) ?? 0;
+    else soldTokens += num(a.from_token_amount) ?? 0;
     ev.push({ tx: a.tx_hash, at: a.block_timestamp, side, usd: num(a.volume_in_usd), minutesFromTweet: Math.round(delta / 60) });
   }
   const sum = (side: "buy" | "sell") => ev.filter((e) => e.side === side).reduce((s, e) => s + (e.usd ?? 0), 0);
@@ -65,6 +79,8 @@ export function analyzeTrades(trades: any[], token: string, tweetSec: number): O
     soldAfterUsd,
     evidence: ev.slice(0, 6),
     evidenceCount: ev.length,
+    boughtTokens,
+    soldTokens,
   };
 }
 

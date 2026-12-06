@@ -10,7 +10,8 @@ import { normSymbol, resolveQuery, type Resolution } from "./resolve.js";
 import { sinceTweet, type SinceTweet } from "./history.js";
 import { storeFromEnv, type CallRecord, type CallStore } from "./store.js";
 import { TWEET_URL, fetchTweet, textHash, verifyAuthor } from "./oembed.js";
-import { checkFrontRun, type FrontRunCheck } from "./frontrun.js";
+import { checkFrontRun, kolPnlUsd, type FrontRunCheck } from "./frontrun.js";
+import { fetchExitLiquidity, type ExitLiquidity } from "./exitliq.js";
 import { HANDLE, TWEET_ID, buildTimeline, parseSignals, snowflakeToUnix, type Timeline } from "./timeline.js";
 
 const MAX_SIGHTINGS = 25;
@@ -30,6 +31,8 @@ export function createApp(
   const firstBuyersCache = new TtlCache<FirstBuyers>(24 * 3600_000);
   const firstBuyersFailed = new TtlCache<string>(10 * 60_000);
   const frontRunCache = new TtlCache<FrontRunCheck>(300_000);
+  const exitCache = new TtlCache<ExitLiquidity | null>(10 * 60_000);
+  const pillCache = new TtlCache<any>(5 * 60_000);
   // Passive sightings resolve many cashtags; keep their answers longer to spare the API.
   const sightResolveCache = new TtlCache<Resolution | null>(15 * 60_000);
   const sighted = new Set<string>(); // tweet:query pairs already handled by this process
@@ -73,6 +76,7 @@ export function createApp(
     "/resolve": new RateLimiter(Number(process.env.RL_RESOLVE_PER_MIN ?? 90), 60_000),
     "/sightings": new RateLimiter(Number(process.env.RL_SIGHTINGS_PER_MIN ?? 40), 60_000),
     "/submit": new RateLimiter(10, 60_000),
+    "/pill": new RateLimiter(Number(process.env.RL_PILL_PER_MIN ?? 60), 60_000),
   };
   app.use("*", async (c, next) => {
     const rl = limits[new URL(c.req.url).pathname];
@@ -177,12 +181,23 @@ export function createApp(
     // Remember real failures (old pool, plan limits) for 10 minutes; a timeout is not a failure.
     firstBuyersP.catch((err) => { if (!(err instanceof TimeoutError)) firstBuyersFailed.set(fbKey, errMsg(err, "pool trades")); });
 
-    const [sinceR, infoR, timelineR, frontRunR, firstBuyersR] = await Promise.allSettled([
+    // Exit Liquidity Meter: wallets that bought after this tweet and how they are doing now.
+    // The handle's own linked wallets are left out (shown in the front-run box instead).
+    const exitP: Promise<ExitLiquidity | null> = Number.isFinite(t) && t > 0 && result.pool.priceUsd !== null
+      ? (async () => {
+          const own = validTweet ? (await store.kolWallets(handle)).map((w) => w.wallet).sort() : [];
+          const key = `exit:${result.pool.poolAddress}:${Math.floor(t / 60)}:${own.join(",")}`;
+          return exitCache.wrap(key, () => fetchExitLiquidity(cg(), result.pool.poolAddress, result.pool.tokenAddress, Math.floor(t), result.pool.priceUsd!, own));
+        })()
+      : Promise.resolve(null);
+
+    const [sinceR, infoR, timelineR, frontRunR, firstBuyersR, exitR] = await Promise.allSettled([
       withTimeout(sinceP, PART_MS.since, "price history"),
       withTimeout(infoP, PART_MS.info, "token info"),
       withTimeout(timelineP, PART_MS.timeline, "callers"),
       withTimeout(frontRunP, PART_MS.frontRun, "front-run check"),
       withTimeout(firstBuyersP, PART_MS.firstBuyers, "first buyers"),
+      withTimeout(exitP, PART_MS.exit, "exit liquidity"),
     ]);
 
     let since: SinceTweet | null = null;
@@ -222,9 +237,9 @@ export function createApp(
       console.error("[calltrace] timeline failed:", timelineError);
     }
 
-    let frontRun: FrontRunCheck | null = null;
+    let frontRun: (FrontRunCheck & { pnlUsd?: number | null }) | null = null;
     let frontRunError: string | null = null;
-    if (frontRunR.status === "fulfilled") frontRun = frontRunR.value;
+    if (frontRunR.status === "fulfilled") frontRun = frontRunR.value ? { ...frontRunR.value, pnlUsd: kolPnlUsd(frontRunR.value, result.pool.priceUsd) } : null;
     else {
       frontRunError = errMsg(frontRunR.reason, "wallet trades");
       console.error("[calltrace] front-run check failed:", frontRunError);
@@ -250,9 +265,49 @@ export function createApp(
       console.error("[calltrace] first buyers failed:", firstBuyersError);
     }
 
+    let exitLiquidity: ExitLiquidity | null = null;
+    let exitLiquidityError: string | null = null;
+    if (exitR.status === "fulfilled") exitLiquidity = exitR.value;
+    else {
+      exitLiquidityError = errMsg(exitR.reason, "pool trades");
+      console.error("[calltrace] exit liquidity failed:", exitLiquidityError);
+    }
+
     // Why a call was not recorded, so the card can say so instead of hiding the section.
     const recordSkipped = validTweet ? null : tweetId || handle ? "invalid tweet id or handle" : "no tweet link sent";
-    return c.json({ ...result, ambiguous, sinceTweet: since, sinceTweetError, imageUrl, safety, launchedAt, firstBuyers, firstBuyersError, coingeckoUrl, timeline, timelineError, recordSkipped, frontRun, frontRunError, attribution: ATTRIBUTION });
+    return c.json({ ...result, ambiguous, sinceTweet: since, sinceTweetError, imageUrl, safety, launchedAt, firstBuyers, firstBuyersError, coingeckoUrl, timeline, timelineError, recordSkipped, frontRun, frontRunError, exitLiquidity, exitLiquidityError, attribution: ATTRIBUTION });
+  });
+
+  // GET /pill?q=$WIF&ca=&tweet=&handle=  A light answer for the label on a tweet's pill: price
+  // change since the tweet, plus the exit-liquidity share when a hover already computed it.
+  // Never records a call and never starts the heavy trades lookups.
+  app.get("/pill", async (c) => {
+    const q = (c.req.query("q") ?? "").trim();
+    const tweetId = (c.req.query("tweet") ?? "").trim();
+    if (!SIGHT_QUERY.test(q) || !TWEET_ID.test(tweetId)) return c.json({ error: "expected q and tweet" }, 400);
+    const caParam = c.req.query("ca")?.trim();
+    const hintCa = caParam && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(caParam) ? caParam : undefined;
+    const t = snowflakeToUnix(tweetId)!;
+    let body: { changePct: number | null; pool?: string };
+    try {
+      body = await pillCache.wrap(`pill:${q.toLowerCase()}:${hintCa ?? ""}:${tweetId}`, async () => {
+      const result = await resolveCache.wrap(`resolve:${q.toLowerCase()}:${hintCa ?? ""}`, () => resolveQuery(cg(), q, Date.now(), hintCa));
+      if (!result || result.confidence !== "high") return { changePct: null };
+      const since = await withTimeout(sinceCache.wrap(`since:${result.pool.poolAddress}:${Math.floor(t / 60)}`, () => sinceTweet(cg(), result.pool.poolAddress, t, result.pool.priceUsd)), PART_MS.since, "price history");
+      return { changePct: since?.changePct ?? null, pool: result.pool.poolAddress };
+      });
+    } catch (err) {
+      // A pill label is decoration: any failure just leaves the pill plain.
+      if (!(err instanceof TimeoutError)) console.warn("[calltrace] pill failed:", err instanceof Error ? err.message : err);
+      return c.json({ changePct: null, atLossPct: null, pending: err instanceof TimeoutError });
+    }
+    // Exit share only from the cache (a hover computes it), so a feed of pills stays cheap.
+    let atLossPct: number | null = null;
+    if (body.pool) {
+      const hit = exitCache.find((k) => k.startsWith(`exit:${body.pool}:${Math.floor(t / 60)}:`));
+      if (hit && hit.wallets >= 5) atLossPct = hit.atLossPct;
+    }
+    return c.json({ changePct: body.changePct, atLossPct });
   });
 
   // POST /sightings {items:[{tweet, handle, qs:["$WIF"|mint], signals:{reply,tags,views,th}}]}

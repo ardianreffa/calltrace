@@ -66,3 +66,14 @@ describe("GET /resolve with t", () => {
     expect(body.sinceTweetError).toBe("CoinGecko 404 on price history");
   });
 });
+
+describe("GET /pill", () => {
+  it("rejects bad input and answers plain when history fails", async () => {
+    const { client } = fakeClient({ "/onchain/networks/solana/tokens/": fixture("token_pools_wif") });
+    const app = createApp(() => client);
+    expect((await app.request("/pill?q=$WIF")).status).toBe(400);
+    const res = await app.request("/pill?q=EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm&tweet=2129372278702129208");
+    expect(res.status).toBe(200);
+    expect(await res.json()).toMatchObject({ changePct: null, atLossPct: null });
+  });
+});

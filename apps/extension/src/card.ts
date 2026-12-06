@@ -2,7 +2,7 @@
 // white light grotesk type, small mono labels. Pure render helpers; behaviour lives in content.ts.
 
 import { age, shortDate, usd } from "./format";
-import type { FrontRunCheck, PoolSummary, SinceTweet, Timeline, TimelineEntry, TokenSafety, FirstBuyers } from "./types";
+import type { ExitLiquidity, FrontRunCheck, PoolSummary, SinceTweet, Timeline, TimelineEntry, TokenSafety, FirstBuyers } from "./types";
 
 export const ATTRIBUTION = "Data by CoinGecko API";
 
@@ -76,6 +76,7 @@ export const CARD_CSS = `
   .me .of{font-size:14px;color:rgba(255,255,255,.6);letter-spacing:0} .me .sub{font-size:11px;color:rgba(255,255,255,.62);margin-top:2px}
   .tag{font:500 9.5px ${MONO};letter-spacing:.06em;text-transform:uppercase;padding:5px 8px;border-radius:4px;white-space:nowrap;flex:none}
   .tag.late{background:#F5B83D;color:#1A1204} .tag.early{background:#A6E05A;color:#050605}
+  .ex b{font-weight:500;white-space:nowrap} .ex .sm{font-size:10.5px;margin-top:4px}
   .line{font-size:12px;margin-top:8px} .warn{margin-top:8px;font-size:11.5px;color:#F5B83D}
   .note{margin:10px 0 0;font-size:11px;line-height:1.45;color:rgba(255,255,255,.58)}
   .earlier{margin-top:6px;font-size:12.5px} .earlier summary{color:#A6E05A;cursor:pointer;list-style:none} .earlier summary::-webkit-details-marker{display:none}
@@ -360,6 +361,28 @@ export function firstBuyersHtml(fb: FirstBuyers | null, error: string | null): s
   }).join("");
   const snipe = fb.firstMinuteBuyers > 0 ? `<b>${fb.firstMinuteBuyers}</b> in 1st min` : "";
   return `<div class="sec">${hd(snipe)}${rows}${fb.partial ? `<div class="line mut">Busy launch: list may be incomplete.</div>` : ""}</div>`;
+}
+
+// Signed dollars: "+$1.2K" / "−$310".
+export function signedUsd(n: number): string {
+  return `${n > 0 ? "+" : n < 0 ? "−" : ""}${usd(Math.abs(n))}`;
+}
+
+// Exit Liquidity Meter: who bought after this tweet and how they are doing now. One compact
+// block in Details; the flagged KOL wallet (front-run) gets its own PnL line.
+export function exitLiquidityHtml(ex: ExitLiquidity | null, error: string | null, fr: FrontRunCheck | null): string {
+  const win = ex ? (ex.windowHours >= 24 ? "first 24h" : `first ${ex.windowHours}h`) : "";
+  const hd = `<div class="hd mono"><span>Exit liquidity</span><span>${win ? `${win} after tweet` : ""}</span></div>`;
+  const flagged = fr && (fr.status === "indication" || fr.status === "bought_before") && typeof fr.pnlUsd === "number";
+  const kol = flagged
+    ? `<div class="line">@${escapeHtml(fr!.handle)}'s wallet (bought before): PnL ≈ <b class="${fr!.pnlUsd! >= 0 ? "up" : "down"}">${signedUsd(fr!.pnlUsd!)}</b></div>`
+    : "";
+  if (!ex) return error ? `<div class="sec ex">${hd}<div class="line mut">${escapeHtml(error)}</div>${kol}</div>` : kol ? `<div class="sec ex">${hd}${kol}</div>` : "";
+  if (ex.wallets === 0) return `<div class="sec ex">${hd}<div class="line mut">No wallet bought in the ${win} after this tweet.</div>${kol}</div>`;
+  const lossCls = (ex.atLossPct ?? 0) >= 50 ? "down" : "up";
+  const main = `<b>${ex.wallets.toLocaleString("en-US")}</b> wallet${ex.wallets === 1 ? "" : "s"} bought ${usd(ex.boughtUsd)} · <b class="${lossCls}">${ex.atLossPct}%</b> now at a loss · net ≈ <b class="${ex.netUsd >= 0 ? "up" : "down"}">${signedUsd(ex.netUsd)}</b>`;
+  const note = `If still holding${ex.partial ? `; busy token, from the first ${ex.trades.toLocaleString("en-US")} trades read` : ""}.`;
+  return `<div class="sec ex">${hd}<div class="line">${main}</div>${kol}<div class="line mut sm">${note}</div></div>`;
 }
 
 // Details: holder concentration and mint/freeze authority, when CoinGecko has them.

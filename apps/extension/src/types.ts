@@ -33,6 +33,8 @@ export interface Resolved {
   recordSkipped?: string | null;
   frontRun?: FrontRunCheck | null;
   frontRunError?: string | null;
+  exitLiquidity?: ExitLiquidity | null;
+  exitLiquidityError?: string | null;
   coinId?: string;
   coingeckoUrl?: string;
   attribution: string;
@@ -123,7 +125,24 @@ export interface FrontRunCheck {
   evidence: TradeEvidence[];
   evidenceCount?: number;
   partial?: boolean;
+  pnlUsd?: number | null; // estimated PnL of the flagged wallet on this call
 }
+
+// Wallets that bought in a window after the tweet, and how they are doing at today's price.
+export interface ExitLiquidity {
+  windowHours: number;
+  wallets: number;
+  atLoss: number;
+  atLossPct: number | null;
+  boughtUsd: number;
+  netUsd: number;
+  trades: number;
+  partial: boolean;
+}
+
+// Light label for a tweet's pill.
+export interface PillRequest { type: "pill"; q: string; tweet: string; ca?: string }
+export type PillResult = { ok: true; changePct: number | null; atLossPct: number | null; pending?: boolean } | { ok: false; error: string };
 
 // A cashtag tweet seen on the page (feed, search or profile), recorded without a hover.
 export interface SightingItem { tweet: string; handle: string; qs: string[]; signals: TweetSignals }

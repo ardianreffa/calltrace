@@ -1,8 +1,8 @@
 // Content script on x.com: marks cashtags / contract addresses and shows a hover card.
 import { extractAddresses, extractCashtags } from "./extract";
 import { shortDate } from "./format";
-import { CARD_CSS, badgesHtml, brandHtml, callersHtml, chartHtml, detailsToggleHtml, earlierHtml, escapeHtml, firstBuyersHtml, firstCallerHtml, footHtml, frontRunHtml, heroHtml, messageHtml, poolHtml, safetyHtml, statsHtml, tokenHtml } from "./card";
-import type { ResolveResult, SightingItem, SubmitResult, TweetSignals } from "./types";
+import { CARD_CSS, pct, badgesHtml, brandHtml, callersHtml, chartHtml, detailsToggleHtml, earlierHtml, escapeHtml, exitLiquidityHtml, firstBuyersHtml, firstCallerHtml, footHtml, frontRunHtml, heroHtml, messageHtml, poolHtml, safetyHtml, statsHtml, tokenHtml } from "./card";
+import type { PillResult, ResolveResult, SightingItem, SubmitResult, TweetSignals } from "./types";
 
 // One shadow-DOM host so X's CSS cannot touch the card.
 const host = document.createElement("div");
@@ -261,6 +261,7 @@ async function showCard(q: string, anchor: Element, refresh = false, flash = "")
     ${detailsToggleHtml(detailsOpen)}
     <div class="details">
       ${st ? chartHtml(st.path ?? [], st.peakSinceTweet) : ""}
+      ${exitLiquidityHtml(res.exitLiquidity ?? null, res.exitLiquidityError ?? null, res.frontRun ?? null)}
       ${callersHtml(tl, res.timelineError ?? null, res.recordSkipped ?? null).replace(/<\/div>$/, `${earlierHtml()}</div>`)}
       ${firstBuyersHtml(res.firstBuyers ?? null, res.firstBuyersError ?? null)}
       ${frontRunHtml(res.frontRun ?? null)}
@@ -269,6 +270,10 @@ async function showCard(q: string, anchor: Element, refresh = false, flash = "")
     </div>
     ${footHtml(res.coingeckoUrl)}`;
   card.classList.toggle("expanded", detailsOpen);
+  // The hover has the full answer: give the pill its label (and the exit share) right away.
+  const ex = res.exitLiquidity ?? null;
+  if (anchor instanceof HTMLElement && isPill(anchor) && !anchor.dataset.labelKey) { const k = pillKey(anchor); if (k) anchor.dataset.labelKey = k; }
+  if (anchor instanceof HTMLElement && isPill(anchor)) setPillLabel(anchor, st?.changePct ?? null, ex && ex.wallets >= 5 ? ex.atLossPct : null);
   // A pending "Add the tweet" result lives in Details: open it so the user sees it.
   if (flash && !detailsOpen) setDetails(true);
   wirePin();
@@ -409,6 +414,8 @@ function pill(q: string): HTMLElement {
   el.dataset.calltrace = "pill";
   el.innerHTML = PILL_ICON;
   el.append("TRACE");
+  el.dataset.q = q;
+  pillSeen.observe(el);
   el.style.cssText =
     "display:inline-flex;align-items:center;gap:4px;margin:0 2px 0 4px;padding:1px 5px 1px 2px;border-radius:5px;vertical-align:middle;" +
     "background:#050605;border:1px solid rgba(141,198,63,.6);box-shadow:0 0 12px rgba(141,198,63,.35);color:#fff;cursor:pointer;user-select:none;" +
@@ -429,6 +436,78 @@ function pill(q: string): HTMLElement {
   el.addEventListener("mouseleave", hideCard);
   return el;
 }
+
+// Pill label: "TRACE · −92% · 87% at loss", so the tweet tells its story without a hover. Loaded
+// lazily for pills on screen, two at a time, cached per tweet; the exit share comes from hovers.
+const pillLabels = new Map<string, { changePct: number | null; atLossPct: number | null }>();
+const pillQueue: HTMLElement[] = [];
+let pillBusy = 0;
+let pillPausedUntil = 0;
+
+function setPillLabel(el: HTMLElement, changePct: number | null, atLossPct: number | null) {
+  const key = el.dataset.labelKey;
+  if (key) {
+    const old = pillLabels.get(key);
+    pillLabels.set(key, { changePct: changePct ?? old?.changePct ?? null, atLossPct: atLossPct ?? old?.atLossPct ?? null });
+  }
+  if (changePct === null || !Number.isFinite(changePct)) return;
+  let label = el.querySelector<HTMLElement>("[data-ct-label]");
+  if (!label) {
+    label = document.createElement("span");
+    label.dataset.ctLabel = "1";
+    el.append(label);
+  }
+  const color = changePct < 0 ? "#FF8A75" : "#A6E05A";
+  const loss = atLossPct !== null && atLossPct !== undefined ? ` · ${atLossPct}% at loss` : "";
+  label.innerHTML = `<span style="opacity:.5">·</span> <span style="color:${color}">${pct(changePct)}</span>${loss ? `<span style="color:rgba(255,255,255,.75)">${loss}</span>` : ""}`;
+  el.title = `Calltrace: ${pct(changePct)} since this tweet${loss ? `, ${atLossPct}% of wallets that bought after it are at a loss` : ""}. Hover for details.`;
+}
+
+function pillKey(el: HTMLElement): string | undefined {
+  const q = el.dataset.q;
+  const tweetId = tweetMeta(el).tweetId;
+  if (!q || !tweetId) return undefined;
+  const ca = q.startsWith("$") ? tweetCa(el) : undefined;
+  return `${q.toLowerCase()}|${tweetId}|${ca ?? ""}`;
+}
+
+function pumpPills() {
+  while (pillBusy < 2 && pillQueue.length && Date.now() >= pillPausedUntil) {
+    const el = pillQueue.shift()!;
+    if (!el.isConnected) continue;
+    const key = el.dataset.labelKey!;
+    const known = pillLabels.get(key);
+    if (known) { setPillLabel(el, known.changePct, known.atLossPct); continue; }
+    const [q, tweet, ca] = key.split("|");
+    pillBusy++;
+    Promise.resolve(globalThis.chrome?.runtime?.sendMessage?.({ type: "pill", q: el.dataset.q ?? q, tweet, ...(ca ? { ca } : {}) }))
+      .then((r: PillResult | undefined) => {
+        if (!r) return;
+        if (!r.ok) { if (/rate limited/i.test(r.error)) pillPausedUntil = Date.now() + 60_000; return; }
+        if (r.pending) return; // backend still loading: the next scroll past retries
+        setPillLabel(el, r.changePct, r.atLossPct);
+        if (r.changePct === null) pillLabels.set(key, { changePct: null, atLossPct: null });
+      })
+      .catch(() => { /* extension reloaded: leave the pill plain */ })
+      .finally(() => { pillBusy--; pumpPills(); });
+  }
+}
+
+const pillSeen: { observe(el: Element): void } = typeof IntersectionObserver === "undefined"
+  ? { observe() {} }
+  : new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        const el = e.target as HTMLElement;
+        (pillSeen as IntersectionObserver).unobserve(el);
+        // The tweet around the pill may not be in place yet when the pill is created.
+        const key = pillKey(el);
+        if (!key) continue;
+        el.dataset.labelKey = key;
+        pillQueue.push(el);
+      }
+      pumpPills();
+    }, { rootMargin: "200px 0px" });
 
 const PILL_ICON = `<span style="width:14px;height:14px;border-radius:3px;background:#8DC63F;display:inline-flex;align-items:center;justify-content:center"><svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="#050605" stroke-width="3"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/></svg></span>`;
 

@@ -26,4 +26,11 @@ export class TtlCache<V> {
     const hit = this.store.get(key);
     return hit && hit.expires > this.now() ? hit.value : undefined;
   }
+
+  // First live value whose key matches.
+  find(match: (key: string) => boolean): V | undefined {
+    const t = this.now();
+    for (const [k, hit] of this.store) if (hit.expires > t && match(k)) return hit.value;
+    return undefined;
+  }
 }

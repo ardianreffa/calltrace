@@ -9,6 +9,7 @@ export const PART_MS = {
   timeline: Number(process.env.PART_MS_TIMELINE ?? 6000),
   frontRun: Number(process.env.PART_MS_FRONTRUN ?? 6000),
   firstBuyers: Number(process.env.PART_MS_FIRSTBUYERS ?? 6000),
+  exit: Number(process.env.PART_MS_EXIT ?? 6000),
 };
 
 // Resolves or rejects like `p`, or rejects with TimeoutError after `ms`. `p` keeps running.
