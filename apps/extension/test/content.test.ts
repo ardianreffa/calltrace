@@ -377,4 +377,22 @@ describe("content script", () => {
     col.remove();
     history.pushState({}, "", "/");
   });
+
+  it("finds the profile header without X's UserName test id", async () => {
+    const send = (globalThis as any).chrome.runtime.sendMessage;
+    send.mockImplementation(async (m: any) => (m.type === "calllog" ? { ok: true, handle: "sheep", count: 1, medianPct: -50, frontRuns: 0, checked: 0, hasWallet: false, calls: [] } : { ok: false, error: "test" }));
+    history.pushState({}, "", "/Sheep");
+    const col = document.createElement("div");
+    col.dataset.testid = "primaryColumn";
+    col.innerHTML = '<div><div><span>Sheep</span></div><div><span>@sheep</span></div></div><div>bio</div><article><span>@sheep</span></article>';
+    document.body.append(col);
+    await new Promise((r) => setTimeout(r, 80));
+    const chip = col.querySelector<HTMLElement>('[data-calltrace="calllog"]');
+    expect(chip).not.toBeNull();
+    expect(chip!.closest("article")).toBeNull();
+    expect(chip!.textContent).toContain("1 Solana call");
+    send.mockImplementation(async () => ({ ok: false, error: "test" }));
+    col.remove();
+    history.pushState({}, "", "/");
+  });
 });

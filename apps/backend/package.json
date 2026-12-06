@@ -8,7 +8,8 @@
     "typecheck": "tsc --noEmit",
     "kols:seed": "tsx --env-file-if-exists=.env scripts/kols.ts seed",
     "kols:scan": "tsx --env-file-if-exists=.env scripts/kols.ts scan",
-    "kols:remove": "tsx --env-file-if-exists=.env scripts/kols.ts remove"
+    "kols:remove": "tsx --env-file-if-exists=.env scripts/kols.ts remove",
+    "calls:audit": "tsx --env-file-if-exists=.env scripts/calls.ts"
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",

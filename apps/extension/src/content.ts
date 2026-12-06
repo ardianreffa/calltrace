@@ -480,7 +480,8 @@ function pumpPills() {
     if (known) { setPillLabel(el, known.changePct, known.atLossPct); continue; }
     const [q, tweet, ca] = key.split("|");
     pillBusy++;
-    Promise.resolve(globalThis.chrome?.runtime?.sendMessage?.({ type: "pill", q: el.dataset.q ?? q, tweet, ...(ca ? { ca } : {}) }))
+    Promise.resolve()
+      .then(() => (extensionAlive() ? globalThis.chrome.runtime.sendMessage({ type: "pill", q: el.dataset.q ?? q, tweet, ...(ca ? { ca } : {}) }) : undefined))
       .then((r: PillResult | undefined) => {
         if (!r) return;
         if (!r.ok) { if (/rate limited/i.test(r.error)) pillPausedUntil = Date.now() + 60_000; return; }
@@ -564,6 +565,7 @@ function flushSightings() {
   if (!items.length || !globalThis.chrome?.runtime?.id) return;
   stats.sightingsSent += items.length;
   try {
+    if (!extensionAlive()) return;
     chrome.runtime.sendMessage({ type: "sightings", items })
       .then((r: { ok?: boolean; recorded?: number } | undefined) => { if (r?.ok) stats.sightingsRecorded += r.recorded ?? 0; })
       .catch(() => {});
@@ -629,6 +631,12 @@ function scanTweetText(textEl: HTMLElement) {
   }
 }
 
+// After the extension is reloaded, this (old) content script keeps running in open tabs but can
+// no longer reach the extension: stop quietly instead of throwing "context invalidated".
+function extensionAlive(): boolean {
+  try { return !!globalThis.chrome?.runtime?.id; } catch { return false; }
+}
+
 // Call Log chip on a profile header: the Solana calls this handle made that Calltrace has seen.
 // Hidden when there are none. Click opens the list in the card (pinned).
 const callLogs = new Map<string, { at: number; p: Promise<CallLogResult> }>();
@@ -636,20 +644,43 @@ function loadCallLog(handle: string, fresh = false): Promise<CallLogResult> {
   const key = handle.toLowerCase();
   const hit = callLogs.get(key);
   if (hit && !fresh && Date.now() - hit.at < 60_000) return hit.p;
-  const p: Promise<CallLogResult> = Promise.resolve(globalThis.chrome?.runtime?.sendMessage?.({ type: "calllog", handle }))
+  const p: Promise<CallLogResult> = Promise.resolve()
+    .then(() => (extensionAlive() ? globalThis.chrome.runtime.sendMessage({ type: "calllog", handle }) : undefined))
     .then((r: CallLogResult | undefined) => r ?? { ok: false as const, error: "no answer" })
     .catch((e) => ({ ok: false as const, error: String(e) }));
   callLogs.set(key, { at: Date.now(), p });
   return p;
 }
 
+// The profile header's "@handle" line. X's test ids change over time, so try the known ones, then
+// fall back to the "@handle" text that sits outside any tweet in the main column.
+let profileMiss = "";
 function profileHandle(): { handle: string; anchor: HTMLElement } | null {
   const seg = location.pathname.split("/")[1] ?? "";
-  if (!/^[A-Za-z0-9_]{1,15}$/.test(seg)) return null;
-  const el = document.querySelector<HTMLElement>('[data-testid="primaryColumn"] [data-testid="UserName"]');
-  if (!el || !(el.textContent ?? "").toLowerCase().includes(`@${seg.toLowerCase()}`)) return null;
-  return { handle: seg, anchor: el };
+  if (!/^[A-Za-z0-9_]{1,15}$/.test(seg) || RESERVED_PATHS.has(seg.toLowerCase())) return null;
+  const at = `@${seg.toLowerCase()}`;
+  const col = document.querySelector<HTMLElement>('[data-testid="primaryColumn"]') ?? document.querySelector<HTMLElement>("main");
+  if (!col) return null;
+  const byId = col.querySelector<HTMLElement>('[data-testid="UserName"]');
+  if (byId && (byId.textContent ?? "").toLowerCase().includes(at)) return { handle: seg, anchor: byId };
+  const span = [...col.querySelectorAll<HTMLElement>("span, div")].find((el) =>
+    el.childElementCount === 0 && (el.textContent ?? "").trim().toLowerCase() === at && !el.closest("article, a, [data-testid='cellInnerDiv']"));
+  if (span) {
+    // Climb to the block that holds the name and handle (stop before the column itself).
+    let node: HTMLElement = span;
+    for (let i = 0; i < 6 && node.parentElement && node.parentElement !== col; i++) {
+      node = node.parentElement;
+      if (getComputedStyle(node).display !== "inline" && node.offsetWidth > 200) break;
+    }
+    return { handle: seg, anchor: node };
+  }
+  if (profileMiss !== seg) {
+    profileMiss = seg;
+    console.info(`[Calltrace] call log: no profile header found yet for @${seg} (will retry as the page renders)`);
+  }
+  return null;
 }
+const RESERVED_PATHS = new Set(["home", "explore", "notifications", "messages", "i", "settings", "search", "compose", "jobs", "lists", "bookmarks", "communities", "premium", "grok", "tos", "privacy"]);
 
 function chipFill(chip: HTMLElement, log: Extract<CallLogResult, { ok: true }>) {
   const t = callLogChipText(log);
@@ -707,7 +738,9 @@ function scanProfile() {
 
 function scan() {
   stats.scans++;
-  scanProfile();
+  // An old script after an extension reload still adds pills (their card says "refresh this
+  // tab"), but makes no background calls.
+  try { if (extensionAlive()) scanProfile(); } catch (err) { console.warn("[Calltrace] call log chip failed:", err); }
   const blocks = document.querySelectorAll<HTMLElement>(TEXT_SELECTOR);
   stats.textBlocks = blocks.length;
   blocks.forEach((b) => { scanTweetText(b); void queueSighting(b); });
