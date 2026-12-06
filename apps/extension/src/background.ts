@@ -77,13 +77,19 @@ chrome.runtime.onMessage.addListener((msg: ResolveRequest | SightingsRequest | S
     return true;
   }
   if (msg?.type !== "resolve") return false;
-  fetch(`${__CALLTRACE_API__}/resolve?${resolveParams(msg)}`, { signal: AbortSignal.timeout(9_000) })
+  const friendly = (e: unknown): string => {
+    const name = (e as { name?: string })?.name;
+    if (name === "TimeoutError" || name === "AbortError")
+      return "Calltrace backend is slow to answer right now. Hover again in a few seconds.";
+    return `Calltrace backend unreachable (${__CALLTRACE_API__}). Is it running?`;
+  };
+  fetch(`${__CALLTRACE_API__}/resolve?${resolveParams(msg)}`, { signal: AbortSignal.timeout(12_000) })
     .then(async (res) => {
       const body = await res.json();
       if (!res.ok) return reply({ ok: false, error: body.error ?? `HTTP ${res.status}` });
       const imageUrl = body.imageUrl ? await logoDataUrl(body.imageUrl) : null;
       reply({ ok: true, ...body, imageUrl });
     })
-    .catch((e) => reply({ ok: false, error: `backend unreachable at ${__CALLTRACE_API__}: ${String(e)}` }));
+    .catch((e) => reply({ ok: false, error: friendly(e) }));
   return true; // keep the channel open for the async reply
 });

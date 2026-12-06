@@ -37,7 +37,7 @@ export async function fetchTweet(handle: string, tweetId: string, fetchImpl: Fet
   const target = `https://twitter.com/${encodeURIComponent(handle)}/status/${tweetId}`;
   const url = `https://publish.twitter.com/oembed?omit_script=1&dnt=true&url=${encodeURIComponent(target)}`;
   try {
-    const res = await fetchImpl(url, { signal: AbortSignal.timeout(6_000) });
+    const res = await fetchImpl(url, { signal: AbortSignal.timeout(3_500) });
     if (res.status === 404) return { status: "not_found", handle: null, text: null };
     if (!res.ok) {
       console.warn(`[calltrace] X oEmbed ${res.status} for tweet ${tweetId}`);

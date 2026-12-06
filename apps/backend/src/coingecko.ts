@@ -17,6 +17,7 @@ export interface CoinGeckoOptions {
   apiKey?: string;
   baseUrl?: string;
   fetch?: Fetch;
+  timeoutMs?: number;
 }
 
 export type Timeframe = "minute" | "hour" | "day";
@@ -25,6 +26,7 @@ export class CoinGecko {
   private readonly apiKey: string;
   private readonly baseUrl: string;
   private readonly fetchImpl: Fetch;
+  private readonly timeoutMs: number;
 
   constructor(opts: CoinGeckoOptions = {}) {
     const key = (opts.apiKey ?? process.env.CG_KEY ?? "").trim();
@@ -32,14 +34,30 @@ export class CoinGecko {
     this.apiKey = key;
     this.baseUrl = opts.baseUrl ?? CG_BASE_URL;
     this.fetchImpl = opts.fetch ?? fetch;
+    this.timeoutMs = opts.timeoutMs ?? Number(process.env.CG_TIMEOUT_MS ?? 4000);
   }
 
   async get<T = any>(path: string, query: Record<string, string | number | undefined> = {}): Promise<T> {
     const url = new URL(this.baseUrl + path);
     for (const [k, v] of Object.entries(query)) if (v !== undefined) url.searchParams.set(k, String(v));
-    const res = await this.fetchImpl(url, {
-      headers: { "x-cg-pro-api-key": this.apiKey, accept: "application/json" },
-    });
+    // Short per-attempt timeout and one retry on network errors only (connects that hang on some
+    // ISPs). HTTP errors are not retried. 429 is retried once after a short pause.
+    let res: Response | undefined;
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        res = await this.fetchImpl(url, {
+          headers: { "x-cg-pro-api-key": this.apiKey, accept: "application/json" },
+          signal: AbortSignal.timeout(this.timeoutMs),
+        });
+        if (res.status === 429 && attempt === 1) { await new Promise((r) => setTimeout(r, 400)); continue; }
+        break;
+      } catch (err) {
+        const why = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+        console.warn(`[coingecko] network error on ${url.host}${path} (attempt ${attempt}/2): ${why}`);
+        if (attempt === 2) throw new CoinGeckoError(`CoinGecko unreachable on ${path} (${err instanceof Error ? err.name : "network"})`);
+      }
+    }
+    if (!res) throw new CoinGeckoError(`CoinGecko unreachable on ${path}`);
     if (!res.ok) {
       // Log status and path only: the URL carries no key, and headers are never logged.
       const body = (await res.text()).slice(0, 200);

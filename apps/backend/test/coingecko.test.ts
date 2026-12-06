@@ -33,3 +33,22 @@ describe("CoinGecko client", () => {
     await expect(client.token("nope")).rejects.toMatchObject({ status: 404 });
   });
 });
+
+import { CoinGecko as CG2 } from "../src/coingecko.js";
+describe("network resilience", () => {
+  it("retries once on a network error, then succeeds", async () => {
+    let n = 0;
+    const fetchImpl = (async () => {
+      n++;
+      if (n === 1) throw new TypeError("fetch failed");
+      return new Response(JSON.stringify({ ok: 1 }), { status: 200 });
+    }) as unknown as typeof fetch;
+    const r = await new CG2({ apiKey: "k", fetch: fetchImpl }).get("/x");
+    expect(r).toEqual({ ok: 1 });
+    expect(n).toBe(2);
+  });
+  it("gives up after two network errors with a readable error", async () => {
+    const fetchImpl = (async () => { throw new TypeError("fetch failed"); }) as unknown as typeof fetch;
+    await expect(new CG2({ apiKey: "k", fetch: fetchImpl }).get("/x")).rejects.toThrow("CoinGecko unreachable on /x");
+  });
+});

@@ -3,12 +3,19 @@ export class TtlCache<V> {
   private store = new Map<string, { value: V; expires: number }>();
   constructor(private readonly ttlMs: number, private readonly now = () => Date.now()) {}
 
+  private pending = new Map<string, Promise<V>>();
+
+  // Concurrent callers for the same key share one load (a hover after a timeout reuses it).
   async wrap(key: string, load: () => Promise<V>): Promise<V> {
     const hit = this.store.get(key);
     if (hit && hit.expires > this.now()) return hit.value;
-    const value = await load();
-    this.store.set(key, { value, expires: this.now() + this.ttlMs });
-    return value;
+    const inflight = this.pending.get(key);
+    if (inflight) return inflight;
+    const p = load()
+      .then((value) => { this.store.set(key, { value, expires: this.now() + this.ttlMs }); return value; })
+      .finally(() => this.pending.delete(key));
+    this.pending.set(key, p);
+    return p;
   }
 
   set(key: string, value: V, ttlMs = this.ttlMs) {
