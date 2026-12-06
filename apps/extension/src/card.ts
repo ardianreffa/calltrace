@@ -153,6 +153,10 @@ export const CARD_CSS = `
   .fr{padding:16px 16px 0} .frbox{margin-top:0;padding:11px 13px}
   .stats.mini{margin:8px 0 0} .kvline{margin-top:8px}
   .foot{margin-top:16px;padding:11px 16px 12px}
+  .top{padding-top:22px} .grip{position:absolute;left:50%;top:-17px;transform:translateX(-50%);width:44px;height:14px;margin:0;border-radius:7px;color:rgba(255,255,255,.8)}
+  .brand:hover .grip,.card.dragging .grip{color:#A6E05A;background:rgba(141,198,63,.12)}
+  .details .axis{display:flex;margin:5px 0 0;font-size:8.5px}
+  button:focus{outline:none} button:focus-visible,a:focus-visible,summary:focus-visible{outline:2px solid #A6E05A;outline-offset:2px}
   .ca{white-space:nowrap} .price .d{gap:5px;font-size:9px;white-space:nowrap} .price .d span{white-space:nowrap}
 `;
 
@@ -166,7 +170,7 @@ export const SOLANA_BADGE = `<span class="chain" title="Solana">SOLANA</span>`;
 
 // Brand row: icon + CALLTRACE, the SOLANA badge, and the pin button.
 export function brandHtml(pinned: boolean): string {
-  return `<div class="brand" title="Drag to move"><div class="l"><span class="grip" aria-hidden="true"><svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor"><circle cx="2.5" cy="3" r="1.5"/><circle cx="7.5" cy="3" r="1.5"/><circle cx="2.5" cy="8" r="1.5"/><circle cx="7.5" cy="8" r="1.5"/><circle cx="2.5" cy="13" r="1.5"/><circle cx="7.5" cy="13" r="1.5"/></svg></span>${MARK}<span class="name">CALLTRACE</span></div>
+  return `<div class="brand" title="Drag to move"><span class="grip" aria-hidden="true"><svg width="24" height="10" viewBox="0 0 24 10" fill="currentColor"><circle cx="4" cy="2.5" r="1.9"/><circle cx="12" cy="2.5" r="1.9"/><circle cx="20" cy="2.5" r="1.9"/><circle cx="4" cy="8" r="1.9"/><circle cx="12" cy="8" r="1.9"/><circle cx="20" cy="8" r="1.9"/></svg></span><div class="l">${MARK}<span class="name">CALLTRACE</span></div>
     <div class="r">${SOLANA_BADGE}<button class="pin" type="button" aria-label="${pinned ? "Unpin card" : "Pin card"}" title="${pinned ? "Unpin (Esc)" : "Pin open"}">${PIN}</button></div></div>`;
 }
 
