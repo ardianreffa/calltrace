@@ -22,8 +22,9 @@ describe("exitLiquidity", () => {
     const r = exitLiquidity([buy("KOL", 100, 100), buy("A", 100, 100)], TOKEN, 0.1, ["KOL"]);
     expect(r.wallets).toBe(1);
   });
-  it("shrinks the window when trades are partial", async () => {
+  it("starts with the first hour, widens when complete, keeps the hour when wider windows are busy", async () => {
     const windows: string[] = [];
+    const reported: number[] = [];
     const cg: any = {
       poolTradesRange: async (_p: string, o: any) => {
         windows.push(`${o.from}>${o.to}`);
@@ -31,9 +32,18 @@ describe("exitLiquidity", () => {
       },
     };
     const tweet = Date.parse("2026-12-01T00:00:00Z") / 1000;
-    const r = await fetchExitLiquidity(cg, "pool", TOKEN, tweet, 1, [], Date.parse("2026-12-05T00:00:00Z"));
+    const r = await fetchExitLiquidity(cg, "pool", TOKEN, tweet, 1, [], Date.parse("2026-12-05T00:00:00Z"), (x) => reported.push(x.windowHours));
+    expect(windows[0]).toBe("2026-12-01T00:00>2026-12-01T01:00");
+    expect(windows).toContain("2026-12-01T00:00>2026-12-02T00:00");
+    expect(windows.at(-1)).toBe("2026-12-01T00:00>2026-12-01T06:00");
     expect(r!.windowHours).toBe(1);
-    expect(windows.at(-1)).toBe("2026-12-01T00:00>2026-12-01T01:00");
+    expect(r!.partial).toBe(false);
+    expect(reported).toEqual([1]);
+  });
+  it("returns the 24h window when it fits in the pages", async () => {
+    const cg: any = { poolTradesRange: async () => ({ data: [buy("A", 1, 1)], meta: {} }) };
+    const r = await fetchExitLiquidity(cg, "pool", TOKEN, Date.parse("2026-12-01T00:00:00Z") / 1000, 1, [], Date.parse("2026-12-05T00:00:00Z"));
+    expect(r!.windowHours).toBe(24);
   });
 });
 

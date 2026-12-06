@@ -32,6 +32,8 @@ export function createApp(
   const firstBuyersFailed = new TtlCache<string>(10 * 60_000);
   const frontRunCache = new TtlCache<FrontRunCheck>(300_000);
   const exitCache = new TtlCache<ExitLiquidity | null>(10 * 60_000);
+  // Best finished window so far for a lookup still running, so a timeout can show it.
+  const exitProgress = new TtlCache<ExitLiquidity>(10 * 60_000);
   const pillCache = new TtlCache<any>(5 * 60_000);
   // Passive sightings resolve many cashtags; keep their answers longer to spare the API.
   const sightResolveCache = new TtlCache<Resolution | null>(15 * 60_000);
@@ -183,11 +185,13 @@ export function createApp(
 
     // Exit Liquidity Meter: wallets that bought after this tweet and how they are doing now.
     // The handle's own linked wallets are left out (shown in the front-run box instead).
+    let exitKey: string | null = null;
     const exitP: Promise<ExitLiquidity | null> = Number.isFinite(t) && t > 0 && result.pool.priceUsd !== null
       ? (async () => {
           const own = validTweet ? (await store.kolWallets(handle)).map((w) => w.wallet).sort() : [];
           const key = `exit:${result.pool.poolAddress}:${Math.floor(t / 60)}:${own.join(",")}`;
-          return exitCache.wrap(key, () => fetchExitLiquidity(cg(), result.pool.poolAddress, result.pool.tokenAddress, Math.floor(t), result.pool.priceUsd!, own));
+          exitKey = key;
+          return exitCache.wrap(key, () => fetchExitLiquidity(cg(), result.pool.poolAddress, result.pool.tokenAddress, Math.floor(t), result.pool.priceUsd!, own, Date.now(), (r) => exitProgress.set(key, r)));
         })()
       : Promise.resolve(null);
 
@@ -268,7 +272,10 @@ export function createApp(
     let exitLiquidity: ExitLiquidity | null = null;
     let exitLiquidityError: string | null = null;
     if (exitR.status === "fulfilled") exitLiquidity = exitR.value;
-    else {
+    else if (exitR.reason instanceof TimeoutError && exitKey && exitProgress.get(exitKey)) {
+      // Still widening the window: show the finished first hour now; the next hover has more.
+      exitLiquidity = exitProgress.get(exitKey)!;
+    } else {
       exitLiquidityError = errMsg(exitR.reason, "pool trades");
       console.error("[calltrace] exit liquidity failed:", exitLiquidityError);
     }
@@ -304,7 +311,8 @@ export function createApp(
     // Exit share only from the cache (a hover computes it), so a feed of pills stays cheap.
     let atLossPct: number | null = null;
     if (body.pool) {
-      const hit = exitCache.find((k) => k.startsWith(`exit:${body.pool}:${Math.floor(t / 60)}:`));
+      const prefix = `exit:${body.pool}:${Math.floor(t / 60)}:`;
+      const hit = exitCache.find((k) => k.startsWith(prefix)) ?? exitProgress.find((k) => k.startsWith(prefix));
       if (hit && hit.wallets >= 5) atLossPct = hit.atLossPct;
     }
     return c.json({ changePct: body.changePct, atLossPct });
