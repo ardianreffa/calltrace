@@ -2,6 +2,7 @@ import { Hono } from "hono";
 import { cors } from "hono/cors";
 import { ATTRIBUTION, CoinGecko, CoinGeckoError } from "./coingecko.js";
 import { TtlCache } from "./cache.js";
+import { RateLimiter, clientIp } from "./ratelimit.js";
 import { fetchFirstBuyers, type FirstBuyers } from "./firstbuyers.js";
 import { logoFrom, toSafety, type TokenSafety } from "./tokeninfo.js";
 import { normSymbol, resolveQuery, type Resolution } from "./resolve.js";
@@ -62,8 +63,27 @@ export function createApp(
   let client: CoinGecko | undefined;
   const cg = () => (client ??= makeClient());
 
-  // The extension calls from x.com pages via its service worker; keep CORS open for reads only.
-  app.use("*", cors({ origin: "*", allowMethods: ["GET"] }));
+  // The extension calls from its service worker and popup (extension pages with host permission,
+  // so CORS does not apply to them). Web pages, including x.com scripts, get no CORS access.
+  app.use("*", cors({ origin: (origin) => (origin.startsWith("chrome-extension://") ? origin : null), allowMethods: ["GET", "POST"] }));
+
+  // Per-IP limits: hover cards (resolve) and background batches (sightings, submit).
+  const limits: Record<string, RateLimiter> = {
+    "/resolve": new RateLimiter(Number(process.env.RL_RESOLVE_PER_MIN ?? 90), 60_000),
+    "/sightings": new RateLimiter(Number(process.env.RL_SIGHTINGS_PER_MIN ?? 40), 60_000),
+    "/submit": new RateLimiter(10, 60_000),
+  };
+  app.use("*", async (c, next) => {
+    const rl = limits[new URL(c.req.url).pathname];
+    if (rl) {
+      const ip = clientIp(c.req.raw.headers);
+      if (!rl.take(ip)) {
+        c.header("Retry-After", String(rl.retryAfterSec(ip)));
+        return c.json({ error: "rate limited, try again in a minute" }, 429);
+      }
+    }
+    await next();
+  });
 
   // Reports whether the key is configured (true/false only, never the value).
   app.get("/health", (c) => c.json({ ok: true, cgKeyConfigured: Boolean(process.env.CG_KEY?.trim()), store: store.kind }));
