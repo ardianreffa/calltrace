@@ -90,6 +90,11 @@ export class CoinGecko {
     return this.get(`/onchain/networks/${network}/tokens/${address}/info`);
   }
 
+  // Up to 30 pools in one call (current prices for a Call Log).
+  poolsMulti(pools: string[], network = "solana") {
+    return this.get(`/onchain/networks/${network}/pools/multi/${pools.slice(0, 30).join(",")}`);
+  }
+
   tokenPools(address: string, network = "solana") {
     return this.get(`/onchain/networks/${network}/tokens/${address}/pools`);
   }

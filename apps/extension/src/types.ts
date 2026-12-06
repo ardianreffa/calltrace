@@ -150,3 +150,20 @@ export interface SightingsRequest { type: "sightings"; items: SightingItem[] }
 // "Someone called this earlier": a pasted tweet link for the token on the card.
 export interface SubmitRequest { type: "submit"; url: string; token: string }
 export type SubmitResult = { ok: true; handle: string; tweetedAt: string; alreadyRecorded?: boolean } | { ok: false; error: string };
+
+// Call Log on a profile: Solana calls by one handle seen by Calltrace.
+export interface CallLogEntry {
+  tokenAddress: string;
+  poolAddress: string | null;
+  symbol: string | null;
+  tweetId: string;
+  tweetedAt: string;
+  priceAtTweet: number | null;
+  priceNow: number | null;
+  changePct: number | null;
+  mentions: number;
+  frontRun: "indication" | "bought_before" | "no_trades" | "no_known_wallet" | "pending" | null;
+}
+export interface CallLog { handle: string; count: number; medianPct: number | null; frontRuns: number; checked: number; hasWallet: boolean; calls: CallLogEntry[] }
+export interface CallLogRequest { type: "calllog"; handle: string }
+export type CallLogResult = ({ ok: true } & CallLog) | { ok: false; error: string };

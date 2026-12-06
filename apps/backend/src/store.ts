@@ -27,6 +27,8 @@ export interface CallStore {
   kolByWallets(wallets: string[]): Promise<KolWallet[]>;
   upsertCall(call: CallRecord): Promise<void>;
   callsForToken(tokenAddress: string, limit: number): Promise<CallRecord[]>;
+  // One handle's calls, newest first (Call Log on the profile).
+  callsByHandle(handle: string, limit: number): Promise<CallRecord[]>;
   // Fill in the price at tweet time for a call recorded without one (passive sightings).
   setPrice(tweetId: string, tokenAddress: string, price: number): Promise<void>;
   // Record the oEmbed author check for every token row of one tweet.
@@ -53,6 +55,12 @@ export class MemoryStore implements CallStore {
   }
   async setVerified(tweetId: string, verified: boolean) {
     for (const c of this.calls.values()) if (c.tweetId === tweetId) c.verified = verified;
+  }
+  async callsByHandle(handle: string, limit: number) {
+    return [...this.calls.values()]
+      .filter((c) => c.handle.toLowerCase() === handle.toLowerCase())
+      .sort((a, b) => Date.parse(b.tweetedAt) - Date.parse(a.tweetedAt))
+      .slice(0, limit);
   }
   async callsForToken(tokenAddress: string, limit: number) {
     return [...this.calls.values()]
@@ -174,21 +182,31 @@ export class SupabaseStore implements CallStore {
   }
 
   async callsForToken(tokenAddress: string, limit: number): Promise<CallRecord[]> {
+    return this.selectCalls({ token_address: `eq.${tokenAddress}`, order: "tweeted_at.asc" }, limit);
+  }
+
+  async callsByHandle(handle: string, limit: number): Promise<CallRecord[]> {
+    // Handles are case-insensitive on X; ilike without wildcards is a case-insensitive equals.
+    const safe = handle.replace(/[^A-Za-z0-9_]/g, "");
+    if (!safe) return [];
+    return this.selectCalls({ handle: `ilike.${safe}`, order: "tweeted_at.desc" }, limit);
+  }
+
+  private async selectCalls(filter: Record<string, string>, limit: number): Promise<CallRecord[]> {
     const base = "tweet_id,handle,token_address,pool_address,tweeted_at,price_at_tweet,source,created_at";
     const q = new URLSearchParams({
       select: (this.legacySchema ? base : `${base},is_reply,cashtag_count,views,text_hash`) + (this.noVerifiedColumn ? "" : ",verified"),
-      token_address: `eq.${tokenAddress}`,
-      order: "tweeted_at.asc",
+      ...filter,
       limit: String(limit),
     });
     const res = await this.fetchImpl(`${this.url}/rest/v1/calls?${q}`, { headers: this.headers() });
     if (!res.ok) {
       const body = await res.text();
-      if (this.verifiedMissing(res.status, body)) return this.callsForToken(tokenAddress, limit);
+      if (this.verifiedMissing(res.status, body)) return this.selectCalls(filter, limit);
       if (!this.legacySchema && SupabaseStore.missingColumn(res.status, body)) {
         console.warn("[calltrace] calls table has no spam-signal columns yet: run supabase/migrations/0003_credibility.sql");
         this.legacySchema = true;
-        return this.callsForToken(tokenAddress, limit);
+        return this.selectCalls(filter, limit);
       }
       throw new Error(`supabase select ${res.status}: ${body.slice(0, 160)}`);
     }

@@ -1,0 +1,48 @@
+import { describe, expect, it } from "vitest";
+import { createApp } from "../src/app.js";
+import { groupCalls, median, summarize } from "../src/calllog.js";
+import { MemoryStore, type CallRecord } from "../src/store.js";
+import { fakeClient } from "./helpers.js";
+
+const call = (tweetId: string, token: string, at: string, extra: Partial<CallRecord> = {}): CallRecord => ({
+  tweetId, handle: "kol", tokenAddress: token, poolAddress: `pool_${token}`, tweetedAt: at, priceAtTweet: 1, source: "sighting", ...extra,
+});
+
+describe("call log helpers", () => {
+  it("keeps the first call per token, newest tokens first, and drops failed author checks", () => {
+    const g = groupCalls([
+      call("3", "A", "2026-12-03T00:00:00Z"),
+      call("1", "A", "2026-12-01T00:00:00Z"),
+      call("2", "B", "2026-12-02T00:00:00Z"),
+      call("4", "C", "2026-12-04T00:00:00Z", { verified: false }),
+    ]);
+    expect(g.map((x) => [x.first.tweetId, x.mentions])).toEqual([["2", 1], ["1", 2]]);
+  });
+  it("medians and counts front-runs", () => {
+    expect(median([3, 1, 2])).toBe(2);
+    expect(median([1, 2, 3, 4])).toBe(2.5);
+    expect(median([])).toBeNull();
+    const e: any = (fr: any, pct: number | null) => ({ frontRun: fr, changePct: pct });
+    const s = summarize("kol", [e("indication", -90), e("no_trades", -50), e("pending", 10), e(null, null)], true);
+    expect(s).toMatchObject({ count: 4, medianPct: -50, frontRuns: 1, checked: 2 });
+  });
+});
+
+describe("GET /calllog", () => {
+  it("lists a handle's calls with prices from one multi-pool call", async () => {
+    const store = new MemoryStore();
+    await store.upsertCall(call("1", "TokA", "2026-12-01T00:00:00Z", { priceAtTweet: 2 }));
+    await store.upsertCall(call("2", "TokA", "2026-12-02T00:00:00Z", { priceAtTweet: 3 }));
+    await store.upsertCall(call("3", "TokB", "2026-12-03T00:00:00Z", { handle: "other" }));
+    const multi = { data: [{ attributes: { address: "pool_TokA", name: "AAA / SOL", base_token_price_usd: "1" }, relationships: { base_token: { data: { id: "solana_TokA" } } } }] };
+    const { client, calls } = fakeClient({ "/onchain/networks/solana/pools/multi/": multi });
+    const app = createApp(() => client, store);
+    expect((await app.request("/calllog?handle=bad handle")).status).toBe(400);
+    const body = await (await app.request("/calllog?handle=KOL")).json();
+    expect(body.count).toBe(1);
+    expect(body.calls[0]).toMatchObject({ symbol: "AAA", tweetId: "1", mentions: 2, changePct: -50, frontRun: null });
+    expect(body.medianPct).toBe(-50);
+    expect(body.hasWallet).toBe(false);
+    expect(calls.filter((c) => c.url.pathname.includes("/pools/multi/"))).toHaveLength(1);
+  });
+});

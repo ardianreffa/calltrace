@@ -11,6 +11,8 @@ import { sinceTweet, type SinceTweet } from "./history.js";
 import { storeFromEnv, type CallRecord, type CallStore } from "./store.js";
 import { TWEET_URL, fetchTweet, textHash, verifyAuthor } from "./oembed.js";
 import { checkFrontRun, kolPnlUsd, type FrontRunCheck } from "./frontrun.js";
+import { groupCalls, summarize, type CallLog, type CallLogEntry } from "./calllog.js";
+import { toPoolSummary } from "./resolve.js";
 import { fetchExitLiquidity, type ExitLiquidity } from "./exitliq.js";
 import { HANDLE, TWEET_ID, buildTimeline, parseSignals, snowflakeToUnix, type Timeline } from "./timeline.js";
 
@@ -35,6 +37,7 @@ export function createApp(
   // Best finished window so far for a lookup still running, so a timeout can show it.
   const exitProgress = new TtlCache<ExitLiquidity>(10 * 60_000);
   const pillCache = new TtlCache<any>(5 * 60_000);
+  const callLogCache = new TtlCache<CallLog>(3 * 60_000);
   // Passive sightings resolve many cashtags; keep their answers longer to spare the API.
   const sightResolveCache = new TtlCache<Resolution | null>(15 * 60_000);
   const sighted = new Set<string>(); // tweet:query pairs already handled by this process
@@ -78,6 +81,7 @@ export function createApp(
     "/resolve": new RateLimiter(Number(process.env.RL_RESOLVE_PER_MIN ?? 90), 60_000),
     "/sightings": new RateLimiter(Number(process.env.RL_SIGHTINGS_PER_MIN ?? 40), 60_000),
     "/submit": new RateLimiter(10, 60_000),
+    "/calllog": new RateLimiter(Number(process.env.RL_CALLLOG_PER_MIN ?? 30), 60_000),
     "/pill": new RateLimiter(Number(process.env.RL_PILL_PER_MIN ?? 60), 60_000),
   };
   app.use("*", async (c, next) => {
@@ -283,6 +287,64 @@ export function createApp(
     // Why a call was not recorded, so the card can say so instead of hiding the section.
     const recordSkipped = validTweet ? null : tweetId || handle ? "invalid tweet id or handle" : "no tweet link sent";
     return c.json({ ...result, ambiguous, sinceTweet: since, sinceTweetError, imageUrl, safety, launchedAt, firstBuyers, firstBuyersError, coingeckoUrl, timeline, timelineError, recordSkipped, frontRun, frontRunError, exitLiquidity, exitLiquidityError, attribution: ATTRIBUTION });
+  });
+
+  // GET /calllog?handle=imsheepsol  The Solana calls this handle made that Calltrace has seen,
+  // for the chip on the X profile. Prices from one CoinGecko multi-pool call; front-run checks
+  // (only when the handle has a public wallet on file) share the hover card's cache.
+  app.get("/calllog", async (c) => {
+    const handle = (c.req.query("handle") ?? "").trim().replace(/^@/, "");
+    if (!HANDLE.test(handle)) return c.json({ error: "invalid handle" }, 400);
+    const log = await callLogCache.wrap(`log:${handle.toLowerCase()}`, async () => {
+      const groups = groupCalls(await store.callsByHandle(handle, 200)).slice(0, 30);
+      const wallets = await store.kolWallets(handle);
+      const pools = [...new Set(groups.map((g) => g.first.poolAddress).filter((p): p is string => !!p))];
+      const byPool = new Map<string, ReturnType<typeof toPoolSummary>>();
+      if (pools.length) {
+        try {
+          const res = await withTimeout(cg().poolsMulti(pools), PART_MS.info, "prices");
+          for (const raw of res.data ?? []) { const p = toPoolSummary(raw); byPool.set(p.poolAddress, p); }
+        } catch (err) {
+          console.warn("[calltrace] call log prices failed:", err instanceof Error ? err.message : err);
+        }
+      }
+      const entries: CallLogEntry[] = await Promise.all(groups.map(async ({ first, mentions }) => {
+        const pool = first.poolAddress ? byPool.get(first.poolAddress) : undefined;
+        const priceNow = pool?.priceUsd ?? null;
+        const t = Math.floor(Date.parse(first.tweetedAt) / 1000);
+        let priceAtTweet = first.priceAtTweet;
+        if (priceAtTweet === null && first.poolAddress) {
+          try {
+            const st = await withTimeout(sinceCache.wrap(`since:${first.poolAddress}:${Math.floor(t / 60)}`, () => sinceTweet(cg(), first.poolAddress!, t, priceNow)), PART_MS.since, "price history");
+            if (st) { priceAtTweet = st.priceAtTweet; store.setPrice(first.tweetId, first.tokenAddress, st.priceAtTweet).catch(() => {}); }
+          } catch { /* left without a change */ }
+        }
+        let frontRun: CallLogEntry["frontRun"] = null;
+        if (wallets.length) {
+          const key = `fr:${wallets.map((w) => w.wallet).sort().join(",")}:${first.tokenAddress}:${first.tweetId}`;
+          try {
+            const fr = await withTimeout(frontRunCache.wrap(key, () => checkFrontRun(cg(), handle, wallets, first.tokenAddress, t)), PART_MS.frontRun, "front-run check");
+            frontRun = fr.status;
+          } catch { frontRun = "pending"; }
+        }
+        return {
+          tokenAddress: first.tokenAddress,
+          poolAddress: first.poolAddress,
+          symbol: pool ? (pool.name.split(" / ")[0] ?? null) : null,
+          tweetId: first.tweetId,
+          tweetedAt: first.tweetedAt,
+          priceAtTweet,
+          priceNow,
+          changePct: priceNow !== null && priceAtTweet ? ((priceNow - priceAtTweet) / priceAtTweet) * 100 : null,
+          mentions,
+          frontRun,
+        };
+      }));
+      return summarize(handle, entries, wallets.length > 0);
+    });
+    // A log with unfinished checks is kept only briefly, so the next open has them.
+    if (log.calls.some((e) => e.frontRun === "pending")) callLogCache.set(`log:${handle.toLowerCase()}`, log, 15_000);
+    return c.json({ ...log, attribution: ATTRIBUTION });
   });
 
   // GET /pill?q=$WIF&ca=&tweet=&handle=  A light answer for the label on a tweet's pill: price

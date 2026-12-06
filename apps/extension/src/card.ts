@@ -2,7 +2,7 @@
 // white light grotesk type, small mono labels. Pure render helpers; behaviour lives in content.ts.
 
 import { age, shortDate, usd } from "./format";
-import type { ExitLiquidity, FrontRunCheck, PoolSummary, SinceTweet, Timeline, TimelineEntry, TokenSafety, FirstBuyers } from "./types";
+import type { CallLog, ExitLiquidity, FrontRunCheck, PoolSummary, SinceTweet, Timeline, TimelineEntry, TokenSafety, FirstBuyers } from "./types";
 
 export const ATTRIBUTION = "Data by CoinGecko API";
 
@@ -76,6 +76,9 @@ export const CARD_CSS = `
   .me .of{font-size:14px;color:rgba(255,255,255,.6);letter-spacing:0} .me .sub{font-size:11px;color:rgba(255,255,255,.62);margin-top:2px}
   .tag{font:500 9.5px ${MONO};letter-spacing:.06em;text-transform:uppercase;padding:5px 8px;border-radius:4px;white-space:nowrap;flex:none}
   .tag.late{background:#F5B83D;color:#1A1204} .tag.early{background:#A6E05A;color:#050605}
+  .card>.scroll{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;padding-bottom:12px}
+  .cltitle{position:relative;margin-top:12px} .cltitle .t{font-size:20px;letter-spacing:-.02em} .cltitle .s{font-size:9.5px;margin-top:4px}
+  .row.cl .h a{color:#fff} .row.cl .badge{font-size:8.5px;padding:2px 5px;margin-left:6px}
   .ex b{font-weight:500;white-space:nowrap} .ex .sm{font-size:10.5px;margin-top:4px}
   .line{font-size:12px;margin-top:8px} .warn{margin-top:8px;font-size:11.5px;color:#F5B83D}
   .note{margin:10px 0 0;font-size:11px;line-height:1.45;color:rgba(255,255,255,.58)}
@@ -517,6 +520,35 @@ export function frontRunHtml(fr: FrontRunCheck | null): string {
     : `${who}'s wallet bought ${usd(fr.boughtBeforeUsd)} before this tweet (no sell seen within 72h${fr.partial ? "; very active wallet, not every trade was checked" : ""}).`;
   return `<div class="fr"><div class="frbox"><div class="t">${WARN}Front-run indication</div><p>${sentence}</p><div class="ev">${ev}${more}</div>
     <div class="ft">${source || "<span></span>"}<span class="mut">Indication only, not proof.</span></div></div></div>`;
+}
+
+// Chip text on a profile header: "CALL LOG · 6 Solana calls · median −71% · ⚠ 2 front-runs".
+export function callLogChipText(log: CallLog): { main: string; warn: string } {
+  const parts = [`${log.count} Solana call${log.count === 1 ? "" : "s"}`];
+  if (log.medianPct !== null) parts.push(`median ${pct(log.medianPct)}`);
+  return { main: parts.join(" · "), warn: log.frontRuns > 0 ? `⚠ ${log.frontRuns} front-run${log.frontRuns === 1 ? "" : "s"}` : "" };
+}
+
+const FR_LABEL: Record<string, string> = { indication: "⚠ front-run", bought_before: "⚠ bought before" };
+
+// The list behind the chip: newest calls first, each linked to its tweet.
+export function callLogHtml(log: CallLog, pinned: boolean): string {
+  const h = escapeHtml(log.handle);
+  const rows = log.calls.map((e) => {
+    const sym = e.symbol ? escapeHtml(e.symbol) : escapeHtml(`${e.tokenAddress.slice(0, 4)}…${e.tokenAddress.slice(-4)}`);
+    const tweet = /^\d{15,20}$/.test(e.tweetId) ? `https://x.com/${encodeURIComponent(log.handle)}/status/${e.tweetId}` : null;
+    const fr = e.frontRun && FR_LABEL[e.frontRun] ? `<span class="badge danger">${FR_LABEL[e.frontRun]}</span>` : "";
+    const chg = e.changePct === null ? `<span class="mut">n/a</span>` : `<span class="${e.changePct >= 0 ? "up" : "down"}">${pct(e.changePct)}</span>`;
+    const more = e.mentions > 1 ? ` · ${e.mentions} tweets` : "";
+    const name = tweet ? `<a href="${tweet}" target="_blank" rel="noopener" title="Open the call tweet">${sym} ↗</a>` : sym;
+    return `<div class="row cl"><div class="who"><div class="h">${name}${fr}</div><div class="m">${shortDate(e.tweetedAt)}${more}</div></div><span class="p">${chg}</span></div>`;
+  }).join("");
+  const chip = callLogChipText(log);
+  const checked = log.hasWallet ? `Front-run checked on ${log.checked} of ${log.count} calls (public wallet on file). Indication only, not proof.` : `No public wallet on file for @${h}: no front-run check.`;
+  return `<div class="top"><div class="glow"></div>${brandHtml(pinned)}
+      <div class="cltitle"><div class="t">Call log · @${h}</div><div class="mono mut s">${escapeHtml(chip.main)}${chip.warn ? ` · <span class="down">${escapeHtml(chip.warn)}</span>` : ""}</div></div></div>
+    <div class="sec scroll"><div class="hd mono"><span>Calls seen by Calltrace</span><span>since call</span></div>${rows}<div class="line mut sm">${checked}</div></div>
+    ${footHtml(undefined)}`;
 }
 
 export function footHtml(url: string | undefined): string {

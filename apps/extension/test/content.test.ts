@@ -348,4 +348,33 @@ describe("content script", () => {
     p.dispatchEvent(new Event("mouseenter"));
     expect((globalThis as any).chrome.runtime.sendMessage).toHaveBeenCalledWith({ type: "resolve", q: "$WIF" });
   });
+
+  it("adds a Call Log chip on a profile header and opens the list on click", async () => {
+    const send = (globalThis as any).chrome.runtime.sendMessage;
+    const log = { ok: true, handle: "kol", count: 2, medianPct: -71, frontRuns: 1, checked: 2, hasWallet: true, calls: [
+      { tokenAddress: "4B8CdHPZ8ng1CtMP2Jk2W8wGAwJ5nJnap1deVsz2pump", poolAddress: "P", symbol: "TIGRINO", tweetId: "2101171734749839495", tweetedAt: "2026-11-01T00:00:00Z", priceAtTweet: 1, priceNow: 0.005, changePct: -99.5, mentions: 3, frontRun: "bought_before" },
+      { tokenAddress: "9Hy6aDD8atAoie2zXQK7SbxycjDb1pTqW1a5pj1tpump", poolAddress: "Q", symbol: null, tweetId: "2101171734749839400", tweetedAt: "2026-10-01T00:00:00Z", priceAtTweet: 1, priceNow: 0.6, changePct: -42.6, mentions: 1, frontRun: "no_trades" },
+    ] };
+    send.mockImplementation(async (m: any) => (m.type === "calllog" ? log : { ok: false, error: "test" }));
+    history.pushState({}, "", "/kol");
+    const col = document.createElement("div");
+    col.dataset.testid = "primaryColumn";
+    col.innerHTML = '<div data-testid="UserName"><span>KOL</span><span>@kol</span></div>';
+    document.body.append(col);
+    await new Promise((r) => setTimeout(r, 80));
+    const chip = col.querySelector<HTMLElement>('[data-calltrace="calllog"]')!;
+    expect(chip.textContent).toContain("CALL LOG·2 Solana calls · median −71.0%·⚠ 1 front-run");
+    chip.click();
+    await new Promise((r) => setTimeout(r, 50));
+    const host = [...document.documentElement.children].find((e) => (e as HTMLElement).shadowRoot) as HTMLElement;
+    const text = host.shadowRoot!.querySelector(".card")!.textContent!.replace(/\s+/g, " ");
+    expect(text).toContain("Call log · @kol");
+    expect(text).toContain("TIGRINO ↗⚠ bought before");
+    expect(text).toContain("3 tweets");
+    expect(text).toContain("9Hy6…pump");
+    expect(host.shadowRoot!.querySelector('.row.cl a')!.getAttribute("href")).toBe("https://x.com/kol/status/2101171734749839495");
+    send.mockImplementation(async () => ({ ok: false, error: "test" }));
+    col.remove();
+    history.pushState({}, "", "/");
+  });
 });

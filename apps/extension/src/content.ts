@@ -1,8 +1,8 @@
 // Content script on x.com: marks cashtags / contract addresses and shows a hover card.
 import { extractAddresses, extractCashtags } from "./extract";
 import { shortDate } from "./format";
-import { CARD_CSS, pct, badgesHtml, brandHtml, callersHtml, chartHtml, detailsToggleHtml, earlierHtml, escapeHtml, exitLiquidityHtml, firstBuyersHtml, firstCallerHtml, footHtml, frontRunHtml, heroHtml, messageHtml, poolHtml, safetyHtml, statsHtml, tokenHtml } from "./card";
-import type { PillResult, ResolveResult, SightingItem, SubmitResult, TweetSignals } from "./types";
+import { CARD_CSS, pct, badgesHtml, callLogChipText, callLogHtml, brandHtml, callersHtml, chartHtml, detailsToggleHtml, earlierHtml, escapeHtml, exitLiquidityHtml, firstBuyersHtml, firstCallerHtml, footHtml, frontRunHtml, heroHtml, messageHtml, poolHtml, safetyHtml, statsHtml, tokenHtml } from "./card";
+import type { CallLogResult, PillResult, ResolveResult, SightingItem, SubmitResult, TweetSignals } from "./types";
 
 // One shadow-DOM host so X's CSS cannot touch the card.
 const host = document.createElement("div");
@@ -396,7 +396,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && card.cla
 document.addEventListener("pointerdown", (e) => {
   if (!card.classList.contains("open")) return;
   const path = e.composedPath();
-  if (path.includes(host) || path.some((n) => isPill(n as Element))) return;
+  if (path.includes(host) || path.some((n) => isPill(n as Element) || (n as HTMLElement)?.dataset?.calltrace === "calllog")) return;
   closeCard();
 }, true);
 card.addEventListener("mouseenter", () => clearTimeout(hideTimer));
@@ -629,8 +629,73 @@ function scanTweetText(textEl: HTMLElement) {
   }
 }
 
+// Call Log chip on a profile header: the Solana calls this handle made that Calltrace has seen.
+// Hidden when there are none. Click opens the list in the card (pinned).
+const callLogs = new Map<string, { at: number; p: Promise<CallLogResult> }>();
+function loadCallLog(handle: string, fresh = false): Promise<CallLogResult> {
+  const key = handle.toLowerCase();
+  const hit = callLogs.get(key);
+  if (hit && !fresh && Date.now() - hit.at < 60_000) return hit.p;
+  const p: Promise<CallLogResult> = Promise.resolve(globalThis.chrome?.runtime?.sendMessage?.({ type: "calllog", handle }))
+    .then((r: CallLogResult | undefined) => r ?? { ok: false as const, error: "no answer" })
+    .catch((e) => ({ ok: false as const, error: String(e) }));
+  callLogs.set(key, { at: Date.now(), p });
+  return p;
+}
+
+function profileHandle(): { handle: string; anchor: HTMLElement } | null {
+  const seg = location.pathname.split("/")[1] ?? "";
+  if (!/^[A-Za-z0-9_]{1,15}$/.test(seg)) return null;
+  const el = document.querySelector<HTMLElement>('[data-testid="primaryColumn"] [data-testid="UserName"]');
+  if (!el || !(el.textContent ?? "").toLowerCase().includes(`@${seg.toLowerCase()}`)) return null;
+  return { handle: seg, anchor: el };
+}
+
+function chipFill(chip: HTMLElement, log: Extract<CallLogResult, { ok: true }>) {
+  const t = callLogChipText(log);
+  chip.innerHTML = `${PILL_ICON}<span>CALL LOG</span><span style="opacity:.5">·</span><span>${escapeHtml(t.main)}</span>${t.warn ? `<span style="opacity:.5">·</span><span style="color:#FF8A75">${escapeHtml(t.warn)}</span>` : ""}`;
+  chip.title = `Calltrace: Solana calls by @${log.handle} seen by Calltrace. Click for the list.`;
+  chip.style.display = "inline-flex";
+}
+
+async function showCallLog(handle: string, chip: HTMLElement) {
+  lastAnchor = chip;
+  dragged = false;
+  pinCard();
+  card.innerHTML = messageHtml(`Loading call log for @${escapeHtml(handle)}…`, pinned);
+  card.classList.add("open");
+  card.classList.remove("expanded");
+  placeCard(chip);
+  const req = ++cardRequest;
+  const res = await loadCallLog(handle, true);
+  if (req !== cardRequest || !card.classList.contains("open")) return;
+  card.innerHTML = res.ok ? callLogHtml(res, pinned) : messageHtml(`Could not load the call log: ${escapeHtml(res.error)}`, pinned);
+  if (res.ok && res.count > 0) chipFill(chip, res);
+  wirePin();
+  placeCard(chip);
+}
+
+function scanProfile() {
+  const prof = profileHandle();
+  const old = document.querySelector<HTMLElement>('[data-calltrace="calllog"]');
+  if (!prof) { old?.remove(); return; }
+  if (old && old.dataset.handle === prof.handle && old.isConnected && old.previousElementSibling === prof.anchor) return;
+  old?.remove();
+  const chip = document.createElement("div");
+  chip.dataset.calltrace = "calllog";
+  chip.dataset.handle = prof.handle;
+  chip.style.cssText =
+    "display:none;width:fit-content;align-items:center;gap:6px;margin:8px 0 2px;padding:3px 8px 3px 3px;border-radius:6px;" +
+    "background:#050605;border:1px solid rgba(141,198,63,.6);box-shadow:0 0 12px rgba(141,198,63,.3);color:#fff;cursor:pointer;user-select:none;" +
+    "font:500 10.5px/16px 'CT JetBrains Mono','JetBrains Mono',ui-monospace,Menlo,monospace;letter-spacing:.06em";
+  chip.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); void showCallLog(prof.handle, chip); });
+  prof.anchor.after(chip);
+  void loadCallLog(prof.handle).then((r) => { if (r.ok && r.count > 0 && chip.isConnected) chipFill(chip, r); });
+}
+
 function scan() {
   stats.scans++;
+  scanProfile();
   const blocks = document.querySelectorAll<HTMLElement>(TEXT_SELECTOR);
   stats.textBlocks = blocks.length;
   blocks.forEach((b) => { scanTweetText(b); void queueSighting(b); });
