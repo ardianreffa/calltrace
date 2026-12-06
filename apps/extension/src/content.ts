@@ -139,6 +139,7 @@ async function tweetSignals(anchor: Element): Promise<TweetSignals> {
 function placeCard(anchor: Element) {
   // X re-renders tweets and can drop our pill: keep the card where it is instead of jumping.
   if (!anchor.isConnected && card.style.top) return;
+  if (dragged) { clampCard(); return; } // the user moved it: leave it where they put it
   const r = anchor.getBoundingClientRect();
   const w = card.offsetWidth || 300;
   const h = card.offsetHeight || 200;
@@ -151,8 +152,49 @@ function placeCard(anchor: Element) {
 
 let lastAnchor: Element | null = null;
 
+// Drag the card by its header (the CALLTRACE row). A dragged card is pinned and stays where it
+// was dropped until it closes or another pill is opened.
+let dragged = false;
+let drag: { dx: number; dy: number; id: number } | null = null;
+
+function clampCard() {
+  const w = card.offsetWidth || 300;
+  const h = card.offsetHeight || 200;
+  const left = Math.max(8, Math.min(parseFloat(card.style.left) || 8, innerWidth - 8 - w));
+  const top = Math.max(8, Math.min(parseFloat(card.style.top) || 8, innerHeight - 8 - Math.min(h, innerHeight - 16)));
+  card.style.left = `${left}px`;
+  card.style.top = `${top}px`;
+}
+
+card.addEventListener("pointerdown", (e) => {
+  const t = e.target as Element | null;
+  if (e.button !== 0 || !t?.closest(".brand") || t.closest("button, a, input")) return;
+  e.preventDefault();
+  const r = card.getBoundingClientRect();
+  drag = { dx: e.clientX - r.left, dy: e.clientY - r.top, id: e.pointerId };
+  card.setPointerCapture?.(e.pointerId);
+  card.classList.add("dragging");
+});
+card.addEventListener("pointermove", (e) => {
+  if (!drag || e.pointerId !== drag.id) return;
+  if (!dragged) { dragged = true; if (!pinned) pinCard(); syncPinButton(); }
+  card.style.left = `${e.clientX - drag.dx}px`;
+  card.style.top = `${e.clientY - drag.dy}px`;
+  clampCard();
+});
+const endDrag = (e: PointerEvent) => {
+  if (!drag || e.pointerId !== drag.id) return;
+  card.releasePointerCapture?.(e.pointerId);
+  drag = null;
+  card.classList.remove("dragging");
+};
+card.addEventListener("pointerup", endDrag);
+card.addEventListener("pointercancel", endDrag);
+addEventListener("resize", () => { if (dragged && card.classList.contains("open")) clampCard(); });
+
 async function showCard(q: string, anchor: Element, refresh = false, flash = "") {
   lastAnchor = anchor;
+  if (!refresh) dragged = false;
   // A refresh (after adding a tweet) keeps the current content, so the card does not shrink
   // under the mouse and close itself.
   if (!refresh) card.innerHTML = messageHtml(`Loading ${escapeHtml(q)}…`, pinned);
@@ -266,6 +308,7 @@ let pinned = false;
 function closeCard() {
   clearTimeout(hideTimer);
   pinned = false;
+  dragged = false;
   card.classList.remove("open", "pinned");
 }
 
@@ -287,6 +330,10 @@ function wirePin() {
     const b = e.currentTarget as HTMLButtonElement;
     b.setAttribute("aria-label", pinned ? "Unpin card" : "Pin card");
   });
+}
+
+function syncPinButton() {
+  card.querySelector(".pin")?.setAttribute("aria-label", pinned ? "Unpin card" : "Pin card");
 }
 
 function pinCard() {

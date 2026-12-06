@@ -62,4 +62,23 @@ describe("hover intent", () => {
     await wait(30);
     expect(send.mock.calls.length).toBe(calls);
   });
+
+  it("drags by the header, pins the card and keeps it where it was dropped", async () => {
+    pillEl.dispatchEvent(new Event("mouseenter"));
+    await wait(50);
+    const brand = card.querySelector(".brand .name")!;
+    const ev = (type: string, x: number, y: number) =>
+      new PointerEvent(type, { bubbles: true, composed: true, button: 0, pointerId: 1, clientX: x, clientY: y });
+    brand.dispatchEvent(ev("pointerdown", 100, 100));
+    card.dispatchEvent(ev("pointermove", 140, 160));
+    card.dispatchEvent(ev("pointerup", 140, 160));
+    expect(card.classList.contains("pinned")).toBe(true);
+    const left = card.style.left, top = card.style.top;
+    pillEl.dispatchEvent(new Event("mouseleave"));
+    await wait(400);
+    expect(card.classList.contains("open")).toBe(true);
+    expect([card.style.left, card.style.top]).toEqual([left, top]);
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+    expect(card.classList.contains("open")).toBe(false);
+  });
 });
