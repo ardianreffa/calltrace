@@ -1,0 +1,8 @@
+{
+  "name": "@calltrace/web",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "pack:extension": "node scripts/pack-extension.mjs"
+  }
+}

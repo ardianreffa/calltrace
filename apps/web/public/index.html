@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en" class="no-js">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Calltrace: trace any Solana memecoin call, right on X</title>
+  <meta name="description" content="A Chrome extension for X. Hover a $ticker or contract address to see price since the tweet, who called it first, front-run indications and exit liquidity. Solana only. Data by CoinGecko API." />
+  <meta property="og:title" content="Calltrace" />
+  <meta property="og:description" content="Trace any Solana memecoin call, right on X. Powered by CoinGecko data." />
+  <meta name="theme-color" content="#050605" />
+  <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <div class="announce">
+    <span class="mono">[ HACKATHON BUILD ]</span>
+    <span>CoinGecko API x Superteam · Long Tail · Solana</span>
+  </div>
+
+  <header class="nav" id="top">
+    <a class="brand" href="#top" aria-label="Calltrace home">
+      <span class="mark" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.2" fill="none" stroke="#050605" stroke-width="1.6"/><circle cx="8" cy="8" r="2" fill="#050605"/></svg></span>
+      <span class="mono brand-word">CALLTRACE</span>
+    </a>
+    <nav class="links" aria-label="Sections">
+      <a href="#features">Features</a>
+      <a href="#how">How it works</a>
+      <a href="#case">Real case</a>
+      <a href="#install">Install</a>
+      <a href="#privacy">Privacy</a>
+    </nav>
+    <a class="btn btn-solid btn-sm" href="calltrace-extension.zip" download>Download .zip</a>
+  </header>
+
+  <main>
+    <!-- HERO -->
+    <section class="hero">
+      <div class="hero-bg" aria-hidden="true">
+        <div class="glow glow-a"></div>
+        <div class="glow glow-b"></div>
+        <div class="stripes"></div>
+        <div class="gridlines"></div>
+      </div>
+      <div class="wrap hero-grid">
+        <div class="hero-copy">
+          <p class="mono label"><span class="badge-net">SOLANA</span> CHROME EXTENSION FOR X</p>
+          <h1>Trace any Solana memecoin call, right on&nbsp;X.</h1>
+          <p class="lede">Powered by CoinGecko data.</p>
+          <p class="sub">Frontrun.pro tells you who this person is. <strong>Calltrace tells you whether this tweet is a trap.</strong></p>
+          <div class="ctas">
+            <a class="btn btn-solid" href="calltrace-extension.zip" download>Download for Chrome <span aria-hidden="true">↓</span></a>
+            <a class="btn btn-line" href="#demo">Watch the demo <span aria-hidden="true">→</span></a>
+          </div>
+          <p class="mono fine">FREE · NO ACCOUNT · NO WALLET CONNECT</p>
+        </div>
+
+        <!-- Hero card: built in HTML, real case figures only -->
+        <div class="hero-card-wrap reveal">
+          <article class="ct-card" aria-label="Calltrace card example: TIGRINO">
+            <div class="ct-glow" aria-hidden="true"></div>
+            <div class="ct-top">
+              <span class="mark sm" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.2" fill="none" stroke="#050605" stroke-width="1.6"/><circle cx="8" cy="8" r="2" fill="#050605"/></svg></span>
+              <span class="mono">CALLTRACE</span>
+              <span class="mono chip">SOLANA</span>
+            </div>
+            <div class="ct-token">
+              <span class="ct-logo">T</span>
+              <div>
+                <div class="ct-sym">$TIGRINO</div>
+                <div class="mono ct-meta">CALLED BY @IMSHEEPSOL</div>
+              </div>
+            </div>
+            <div class="ct-since">
+              <div class="mono ct-label">SINCE THIS TWEET</div>
+              <div class="ct-big down" data-count="-99.5" data-suffix="%">−99.5%</div>
+            </div>
+            <div class="bars" aria-hidden="true">
+              <i style="--h:62"></i><i style="--h:88"></i><i style="--h:100" class="peak"></i><i style="--h:71"></i><i style="--h:52"></i><i style="--h:40"></i><i style="--h:31"></i><i style="--h:22"></i><i style="--h:16"></i><i style="--h:12"></i><i style="--h:9"></i><i style="--h:7"></i><i style="--h:5"></i><i style="--h:4"></i><i style="--h:3"></i><i style="--h:3"></i><i style="--h:2"></i><i style="--h:2"></i><i style="--h:2"></i><i style="--h:1"></i>
+            </div>
+            <div class="mono axis"><span>TWEET</span><span>NOW</span></div>
+            <div class="ct-fr">
+              <div class="mono fr-head">▲ FRONT-RUN INDICATION</div>
+              <p>@imsheepsol's listed wallet bought <strong>$13.8K</strong> before this tweet.</p>
+              <p class="mono fr-note">SOLSCAN EVIDENCE ↗ · INDICATION ONLY, NOT PROOF</p>
+            </div>
+            <div class="ct-foot mono"><span class="green">VIEW ON COINGECKO ↗</span><span>DATA BY COINGECKO API</span></div>
+          </article>
+          <p class="mono caption">[ ILLUSTRATION · CHART SHAPE IS SCHEMATIC ]</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- MARQUEE -->
+    <div class="marquee" aria-hidden="true">
+      <div class="track mono">
+        <span>PRICE SINCE TWEET</span><span>PEAK → NOW</span><span>FRONT-RUN CHECK</span><span>EXIT LIQUIDITY</span><span>FIRST CALLERS</span><span>FIRST BUYERS ON-CHAIN</span><span>CALL LOG</span>
+        <span>PRICE SINCE TWEET</span><span>PEAK → NOW</span><span>FRONT-RUN CHECK</span><span>EXIT LIQUIDITY</span><span>FIRST CALLERS</span><span>FIRST BUYERS ON-CHAIN</span><span>CALL LOG</span>
+      </div>
+    </div>
+
+    <!-- FEATURES -->
+    <section class="section" id="features">
+      <div class="wrap">
+        <p class="mono label">[ 01 ] FEATURES</p>
+        <h2>Six reads, one hover.</h2>
+        <p class="section-lede">Every $ticker and contract address on your timeline gets a TRACE pill. Hover it and the card answers the only question that matters before you ape: who is exit liquidity here?</p>
+        <div class="tiles">
+          <article class="tile reveal">
+            <span class="mono num">01</span>
+            <h3>Price since the tweet</h3>
+            <p>Price at the exact tweet time (read from the tweet ID), price now, and the story in between: Peak → now.</p>
+          </article>
+          <article class="tile reveal">
+            <span class="mono num">02</span>
+            <h3>Front-run indication</h3>
+            <p>Did the caller's public wallet buy within 72h before the tweet? Each hit links to Solscan. Indication only, not proof.</p>
+          </article>
+          <article class="tile reveal">
+            <span class="mono num">03</span>
+            <h3>Exit liquidity meter</h3>
+            <p>How many wallets bought after the call, and what share of them are now at a loss.</p>
+          </article>
+          <article class="tile reveal">
+            <span class="mono num">04</span>
+            <h3>First callers timeline</h3>
+            <p>Who mentioned the token first, filtered for credibility, with tweet authors verified. Late call? You'll see the number.</p>
+          </article>
+          <article class="tile reveal">
+            <span class="mono num">05</span>
+            <h3>On-chain first buyers</h3>
+            <p>The wallets that bought in the first minute after launch, tagged when one belongs to a known caller or the creator.</p>
+          </article>
+          <article class="tile reveal">
+            <span class="mono num">06</span>
+            <h3>Call Log on profiles</h3>
+            <p>Open any caller's profile: number of Solana calls, median result since each call, and front-run flags.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- HOW IT WORKS -->
+    <section class="section how" id="how">
+      <div class="wrap how-grid">
+        <div>
+          <p class="mono label">[ 02 ] HOW IT WORKS</p>
+          <h2>Right where the call happens.</h2>
+          <ol class="steps">
+            <li class="reveal"><span class="mono num">01</span><div><h3>Scroll X as usual</h3><p>A TRACE pill shows next to each Solana $ticker or contract address.</p></div></li>
+            <li class="reveal"><span class="mono num">02</span><div><h3>Hover the pill</h3><p>Calltrace finds the right pool through CoinGecko onchain data, using the CA in the tweet first.</p></div></li>
+            <li class="reveal"><span class="mono num">03</span><div><h3>Read the trace</h3><p>Price since tweet, callers, first buyers, exit liquidity and the front-run check, in one card you can pin and drag.</p></div></li>
+            <li class="reveal"><span class="mono num">04</span><div><h3>Check the caller</h3><p>The Call Log chip on their profile shows how past calls played out.</p></div></li>
+          </ol>
+        </div>
+        <div class="tweet-demo reveal" aria-label="Example tweet with a TRACE pill">
+          <div class="tweet">
+            <div class="tw-head"><span class="avatar"></span><div><strong>Example caller</strong><span class="muted"> @caller · 2h</span></div></div>
+            <p>Everyone faded <span class="cash">$EXAMPLE</span> <span class="pill"><span class="mark xs" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.2" fill="none" stroke="#050605" stroke-width="1.6"/><circle cx="8" cy="8" r="2" fill="#050605"/></svg></span><span class="mono">TRACE · <span class="down">−62.0%</span> · 87% at loss</span></span> and I kept adding to my bag.</p>
+          </div>
+          <div class="chip-log mono"><span class="mark xs" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.2" fill="none" stroke="#050605" stroke-width="1.6"/><circle cx="8" cy="8" r="2" fill="#050605"/></svg></span>CALL LOG · 5 Solana calls · median −71.2% · <span class="down">▲ 2 front-runs</span></div>
+          <p class="mono caption">[ SAMPLE DATA ]</p>
+        </div>
+      </div>
+    </section>
+
+    <!-- REAL CASE -->
+    <section class="section case" id="case">
+      <div class="case-bg" aria-hidden="true"></div>
+      <div class="wrap">
+        <p class="mono label">[ 03 ] REAL CASE</p>
+        <h2>@imsheepsol · $TIGRINO</h2>
+        <div class="stats">
+          <div class="stat reveal">
+            <div class="stat-num" data-count="13.8" data-prefix="$" data-suffix="K">$13.8K</div>
+            <p class="mono">BOUGHT BY THE CALLER'S LISTED WALLET BEFORE THE TWEET</p>
+          </div>
+          <div class="stat reveal">
+            <div class="stat-num down" data-count="-99.5" data-suffix="%">−99.5%</div>
+            <p class="mono">PRICE SINCE THE TWEET</p>
+          </div>
+        </div>
+        <p class="case-note">Calltrace flags this as a front-run indication and links the on-chain buys on Solscan, so you can check them yourself. A wallet match is an indication, not proof of intent.</p>
+      </div>
+    </section>
+
+    <!-- DEMO -->
+    <section class="section" id="demo">
+      <div class="wrap">
+        <p class="mono label">[ 04 ] DEMO</p>
+        <h2>See it on a live timeline.</h2>
+        <div class="video-slot" id="video-slot">
+          <div class="video-ph">
+            <span class="play" aria-hidden="true">▶</span>
+            <p class="mono">DEMO VIDEO COMING SOON</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- INSTALL -->
+    <section class="section install" id="install">
+      <div class="wrap">
+        <p class="mono label">[ 05 ] INSTALL</p>
+        <div class="install-head">
+          <h2>Running in under a minute.</h2>
+          <a class="btn btn-solid" href="calltrace-extension.zip" download>Download calltrace-extension.zip <span aria-hidden="true">↓</span></a>
+        </div>
+        <div class="grid4">
+          <div class="card4 reveal"><span class="mono num">01</span><h3>Unzip</h3><p>Download the .zip and unzip it to a folder you'll keep.</p></div>
+          <div class="card4 reveal"><span class="mono num">02</span><h3>Developer mode</h3><p>Open <code>chrome://extensions</code> and switch on Developer mode, top right.</p></div>
+          <div class="card4 reveal"><span class="mono num">03</span><h3>Load unpacked</h3><p>Click Load unpacked and pick the unzipped folder (the one with <code>manifest.json</code>).</p></div>
+          <div class="card4 reveal"><span class="mono num">04</span><h3>Open X</h3><p>Refresh x.com and hover any Solana $ticker or contract address.</p></div>
+        </div>
+        <p class="mono fine">WORKS IN CHROME AND CHROMIUM BROWSERS (BRAVE, ARC, EDGE) · DESKTOP</p>
+      </div>
+    </section>
+
+    <!-- PRIVACY -->
+    <section class="section privacy" id="privacy">
+      <div class="wrap privacy-grid">
+        <div>
+          <p class="mono label">[ 06 ] PRIVACY</p>
+          <h2>Community-sourced. Nothing personal.</h2>
+          <p class="section-lede">When you scroll past a call, Calltrace can record it so everyone's first-caller timelines get better. That's it.</p>
+        </div>
+        <ul class="plist">
+          <li><span class="mono ok">SENT</span>Public tweet data only: handle, tweet ID, token.</li>
+          <li><span class="mono no">NOT STORED</span>Your X account, wallets, browsing history or IP address.</li>
+          <li><span class="mono no">NEVER</span>API keys in the extension. CoinGecko is called by our backend.</li>
+          <li><span class="mono ok">OFF</span>Turn sharing off any time in the extension popup.</li>
+        </ul>
+      </div>
+    </section>
+  </main>
+
+  <footer class="footer">
+    <div class="wrap foot-grid">
+      <div>
+        <a class="brand" href="#top"><span class="mark" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.2" fill="none" stroke="#050605" stroke-width="1.6"/><circle cx="8" cy="8" r="2" fill="#050605"/></svg></span><span class="mono brand-word">CALLTRACE</span></a>
+        <p class="muted">Trace any Solana memecoin call, right on X.</p>
+      </div>
+      <div class="foot-right">
+        <a class="mono attribution" href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">DATA BY COINGECKO API ↗</a>
+        <p class="mono muted">NOT FINANCIAL ADVICE · FRONT-RUN FLAGS ARE INDICATIONS, NOT PROOF</p>
+        <p class="mono muted">© 2026 CALLTRACE</p>
+      </div>
+    </div>
+  </footer>
+
+  <script src="main.js" defer></script>
+</body>
+</html>
