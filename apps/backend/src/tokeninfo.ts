@@ -7,6 +7,7 @@ export interface TokenSafety {
   mintAuthority: "revoked" | "active" | null;
   freezeAuthority: "revoked" | "active" | null;
   updatedAt: string | null;
+  developerAddress: string | null; // token creator wallet, when CoinGecko knows it
 }
 
 const num = (v: unknown) => (v === null || v === undefined || v === "" || Number.isNaN(Number(v)) ? null : Number(v));
@@ -26,6 +27,7 @@ export function toSafety(info: any): TokenSafety | null {
     mintAuthority: authority(a.mint_authority),
     freezeAuthority: authority(a.freeze_authority),
     updatedAt: typeof a.holders?.last_updated === "string" ? a.holders.last_updated : null,
+    developerAddress: typeof a.developer_address === "string" && a.developer_address ? a.developer_address : null,
   };
 }
 

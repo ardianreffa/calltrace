@@ -257,7 +257,7 @@ async function showCard(q: string, anchor: Element, refresh = false, flash = "")
     </div>
     ${heroHtml(st, res.sinceTweetError ?? (t === undefined ? "tweet time not found on the page" : null), badgesHtml(tl, res.frontRun ?? null, res.frontRunError ?? null))}
     ${statsHtml(p)}
-    ${firstCallerHtml(tl, res.launchedAt ?? p.poolCreatedAt)}
+    ${firstCallerHtml(tl, res.launchedAt ?? p.poolCreatedAt, res.frontRun ?? null)}
     ${detailsToggleHtml(detailsOpen)}
     <div class="details">
       ${st ? chartHtml(st.path ?? [], st.peakSinceTweet) : ""}

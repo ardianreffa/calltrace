@@ -39,6 +39,8 @@ describe("sinceTweet", () => {
     expect(s?.priceAtTweet).toBe(1.0);
     expect(s?.changePct).toBeCloseTo(150);
     expect(s?.peakSinceTweet).toBe(3.0);
+    expect(s?.peakAt).toMatch(/^\d{4}-\d\d-\d\dT/);
+    expect(Date.parse(s!.peakAt!)).toBeGreaterThanOrEqual(T * 1000);
     expect(calls[0].url.pathname).toBe("/api/v3/onchain/networks/solana/pools/POOL/ohlcv/minute");
     expect(calls[0].url.searchParams.get("aggregate")).toBe("5");
     expect(calls[0].url.searchParams.get("before_timestamp")).toBe(String(T + 300));

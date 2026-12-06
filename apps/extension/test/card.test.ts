@@ -59,3 +59,41 @@ describe("first buyers", () => {
     expect(firstBuyersHtml(null, null)).toBe("");
   });
 });
+
+import { safetyHtml, statsHtml, storyHtml } from "../src/card";
+describe("audit v0.10.4", () => {
+  it("first view shows the front-run summary when flagged, else the earliest caller instead of an empty 24h row", () => {
+    const fr = { status: "bought_before", handle: "kol", boughtBeforeUsd: 6900, soldAfterUsd: 0, evidence: [] } as any;
+    expect(firstCallerHtml(tl(), "2023-11-20T00:00:00Z", fr)).toContain("@kol's wallet bought <b>$6.9K</b> before this tweet");
+    const quiet = firstCallerHtml(tl({ recent24h: 0, topRecent: null }), "2023-11-20T00:00:00Z");
+    expect(quiet).toContain("Earliest seen");
+    expect(quiet).not.toContain("Callers 24h");
+  });
+
+  it("first buyers collapse to one line unless a KOL or the creator is among them", () => {
+    const W = "7xKXtg2CW87d97TXJSDpbD5jBkheTqA83TZRuJosgAsU";
+    const b = { wallet: W, tx: "5".repeat(88), at: "", usd: 10, secondsAfterLaunch: 0, kolHandle: null, kolSourceUrl: null };
+    const plain = firstBuyersHtml({ windowMinutes: 10, partial: false, firstMinuteBuyers: 162, buyers: [b] }, null);
+    expect(plain).toContain("<b>162</b> wallets bought in the first minute");
+    expect(plain).toContain("sniper-heavy");
+    expect(plain).not.toContain("solscan.io/account");
+    const creator = firstBuyersHtml({ windowMinutes: 10, partial: false, firstMinuteBuyers: 3, buyers: [{ ...b, isCreator: true }] }, null);
+    expect(creator).toContain("creator");
+    expect(creator).toContain(`solscan.io/account/${W}`);
+  });
+
+  it("story line: peak after the tweet, then now", () => {
+    const st = { tweetedAt: "2026-12-01T10:00:00Z", priceAtTweet: 1, candleAt: "", changePct: -92, peakSinceTweet: 3.4, peakAt: "2026-12-01T13:00:00Z", path: [] } as any;
+    expect(storyHtml(st).replace(/<[^>]+>/g, "")).toBe("Peak +240% within 3h after tweet → now −92.0%");
+    expect(storyHtml({ ...st, peakSinceTweet: 1 }).replace(/<[^>]+>/g, "")).toBe("Never above the tweet price → now −92.0%");
+  });
+
+  it("hides empty Buy/Sell and unknown holder cells", () => {
+    const p = { poolAddress: "P", name: "A / SOL", dex: null, tokenAddress: "T", priceUsd: 1, liquidityUsd: 1, poolCreatedAt: null, txns1h: { buys: 0, sells: 0, buyers: 0, sellers: 0 } } as any;
+    expect(statsHtml(p)).not.toContain("Buy/Sell");
+    expect(safetyHtml({ holders: null, top10Pct: null, mintAuthority: null, freezeAuthority: null, updatedAt: null })).toBe("");
+    const some = safetyHtml({ holders: 62, top10Pct: null, mintAuthority: "revoked", freezeAuthority: null, updatedAt: null });
+    expect(some).toContain("Holders");
+    expect(some).not.toContain("Top 10");
+  });
+});

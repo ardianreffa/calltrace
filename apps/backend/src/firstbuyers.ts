@@ -12,6 +12,7 @@ export interface FirstBuyer {
   secondsAfterLaunch: number;
   kolHandle: string | null;
   kolSourceUrl: string | null;
+  isCreator?: boolean; // the token's developer wallet (from CoinGecko token info)
 }
 
 export interface FirstBuyers {

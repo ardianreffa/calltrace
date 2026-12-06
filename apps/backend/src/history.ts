@@ -18,6 +18,7 @@ export interface SinceTweet {
   changePct: number | null;
   // Highest price seen from the tweet until now, and how far the current price sits below it.
   peakSinceTweet: number | null;
+  peakAt: string | null; // start of the candle that made the peak
   path: number[]; // up to 24 closes from the tweet until now, oldest first (for the card's chart)
 }
 
@@ -69,6 +70,7 @@ export async function sinceTweet(
   const since = peakList.filter((k) => k[0] >= c[0]).sort((a, b) => a[0] - b[0]);
   const highs = since.map((k) => k[2]);
   const peakSinceTweet = highs.length ? Math.max(...highs) : null;
+  const peakCandle = peakSinceTweet !== null ? since[highs.indexOf(peakSinceTweet)] : undefined;
   const path = samplePath(since.map((k) => k[4]));
 
   return {
@@ -77,6 +79,7 @@ export async function sinceTweet(
     candleAt: new Date(c[0] * 1000).toISOString(),
     changePct: currentPrice !== null && priceAtTweet > 0 ? ((currentPrice - priceAtTweet) / priceAtTweet) * 100 : null,
     peakSinceTweet,
+    peakAt: peakCandle ? new Date(Math.max(peakCandle[0], tweetSec) * 1000).toISOString() : null,
     path,
   };
 }

@@ -43,6 +43,7 @@ export interface TokenSafety {
   mintAuthority: "revoked" | "active" | null;
   freezeAuthority: "revoked" | "active" | null;
   updatedAt: string | null;
+  developerAddress?: string | null;
 }
 export interface FirstBuyer {
   wallet: string;
@@ -52,6 +53,7 @@ export interface FirstBuyer {
   secondsAfterLaunch: number;
   kolHandle: string | null;
   kolSourceUrl: string | null;
+  isCreator?: boolean;
 }
 export interface FirstBuyers {
   windowMinutes: number;
@@ -68,6 +70,7 @@ export interface SinceTweet {
   candleAt: string;
   changePct: number | null;
   peakSinceTweet: number | null;
+  peakAt?: string | null;
   path?: number[]; // up to 24 closes from the tweet until now, oldest first (for the chart)
 }
 

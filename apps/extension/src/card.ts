@@ -160,6 +160,9 @@ export const CARD_CSS = `
   .row.fb .wl{display:flex;align-items:center;gap:6px;min-width:0} .row.fb a.h{flex:none;font:400 12.5px ${MONO};letter-spacing:0}
   .kol{font:500 9px ${MONO};text-transform:uppercase;letter-spacing:.05em;padding:2px 5px;border-radius:3px;background:rgba(245,184,61,.14);color:#F5B83D;border:1px solid rgba(245,184,61,.5)}
   .row.fb .p a{font-size:12.5px}
+  .tok .l{flex:1;min-width:0} .chg{display:flex;gap:10px;justify-content:flex-end;margin-top:6px;font:500 9.5px ${MONO};letter-spacing:.04em;white-space:nowrap} .chg i{font-style:normal;color:rgba(255,255,255,.5)} .sym.long{font-size:17px} .sym.xlong{font-size:14px;letter-spacing:-.02em}
+  .story{margin-top:8px;font-size:12px;color:rgba(255,255,255,.75)} .story b{font-weight:500}
+  .fc.frs .hd span:first-child{color:#FF8A75} .fc.frs .line{margin-top:6px;font-size:12.5px} .fc.frs b{font-weight:500;color:#fff}
   .ca{white-space:nowrap} .price .d{gap:5px;font-size:9px;white-space:nowrap} .price .d span{white-space:nowrap}
 `;
 
@@ -192,17 +195,21 @@ export const shortAddr = (a: string) => (a.length > 12 ? `${a.slice(0, 4)}…${a
 
 // One small change chip, e.g. "1h +2.4%", green or red.
 function chg(label: string, v: number | null | undefined): string {
-  if (v === null || v === undefined) return "";
+  if (v === null || v === undefined || (label !== "24h" && Math.abs(v) < 0.05)) return "";
   return `<span class="${v >= 0 ? "up" : "down"}"><i>${label}</i> ${v >= 0 ? "▲" : "▼"} ${pct(Math.abs(v)).replace(/^\+/, "")}</span>`;
 }
+
+// Long tickers get a smaller size instead of being cut ("BUTT…"); ellipsis stays as a last resort.
+const symLen = (escaped: string) => escaped.replace(/&[a-z#0-9]+;/gi, "x").length;
 
 export function tokenHtml(p: PoolSummary, symbol: string, imageUrl: string | null): string {
   const chips = [chg("5m", p.change5mPct), chg("1h", p.change1hPct), chg("24h", p.change24hPct)].filter(Boolean).join("");
   return `<div class="tok"><div class="l">${logoHtml(imageUrl, symbol)}<div style="min-width:0">
-      <div class="sym">${symbol}</div>
+      <div class="sym${symLen(symbol) > 11 ? " xlong" : symLen(symbol) > 7 ? " long" : ""}" title="${symbol}">${symbol}</div>
       <div class="ca" title="Click to copy the contract address">${escapeHtml(shortAddr(p.tokenAddress))}<button class="copy" type="button" aria-label="Copy contract address">${COPY}</button></div>
     </div></div>
-    <div class="price"><div class="v">${usd(p.priceUsd)}</div>${chips ? `<div class="d">${chips}</div>` : ""}</div></div>`;
+    <div class="price"><div class="v">${usd(p.priceUsd)}</div></div></div>
+    ${chips ? `<div class="chg">${chips}</div>` : ""}`;
 }
 
 // Stepped bars from the price path since the tweet, with the peak tagged.
@@ -219,6 +226,23 @@ export function chartHtml(path: number[], peak: number | null): string {
     <div class="axis"><span>TWEET</span><span>NOW</span></div></div>`;
 }
 
+function span(ms: number): string {
+  const m = Math.max(1, Math.round(ms / 60000));
+  return m < 60 ? `${m}m` : m < 48 * 60 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
+}
+
+// "Who is exit liquidity" in one line: how high it went after the tweet, and where it is now.
+export function storyHtml(st: SinceTweet): string {
+  const now = st.changePct;
+  if (now === null || !(st.priceAtTweet > 0)) return "";
+  const nowTxt = `now <b class="${now >= 0 ? "up" : "down"}">${pct(now)}</b>`;
+  const peak = st.peakSinceTweet;
+  const peakPct = peak !== null ? ((peak - st.priceAtTweet) / st.priceAtTweet) * 100 : null;
+  if (peakPct === null || peakPct < 1) return `<div class="story">Never above the tweet price → ${nowTxt}</div>`;
+  const within = st.peakAt ? ` within ${span(Date.parse(st.peakAt) - Date.parse(st.tweetedAt))}` : "";
+  return `<div class="story">Peak <b class="up">${pct(peakPct)}</b>${within} after tweet → ${nowTxt}</div>`;
+}
+
 export function heroHtml(st: SinceTweet | null, error: string | null, badges = ""): string {
   const side = badges ? `<div class="badges">${badges}</div>` : "";
   if (!st) {
@@ -231,6 +255,7 @@ export function heroHtml(st: SinceTweet | null, error: string | null, badges = "
   return `<div class="hero">
     <div class="lab mono"><span>Since this tweet · ${escapeHtml(age(st.tweetedAt))}</span><span>At tweet ${usd(st.priceAtTweet)}</span></div>
     <div class="hrow"><div class="big">${big}</div>${side}</div>
+    ${storyHtml(st)}
   </div>`;
 }
 
@@ -268,7 +293,7 @@ export function statsHtml(p: PoolSummary): string {
     [cap[0], usd(cap[1]), p.marketCapUsd ? "Market cap" : "Fully diluted valuation"],
     ["Liq", usd(p.liquidityUsd), "Liquidity"],
     ["Vol 24h", usd(p.volume24hUsd ?? null), "Volume 24h"],
-    ["Buy/Sell 1h", bs, bsTitle],
+    ...(t && t.buys + t.sells === 0 ? [] : [["Buy/Sell 1h", bs, bsTitle] as [string, string, string]]),
   ];
   return `<div class="stats">${kv.map(([k, v, full]) => `<div title="${escapeHtml(full)}"><div class="k mono">${k}</div><div class="v">${v}</div></div>`).join("")}</div>`;
 }
@@ -281,20 +306,28 @@ function compact(n: number): string {
 // First view. Young pools (< 7 days): the earliest credible caller. Older tokens: how many
 // credible calls in the last 24h and the most viewed one; the all-time earliest stays in Details.
 const YOUNG_FIRST_VIEW_MS = 7 * 86_400_000;
-export function firstCallerHtml(tl: Timeline | null, poolCreatedAt: string | null): string {
-  if (!tl) return `<div class="fc"><div class="hd mono"><span>Earliest seen</span><span class="mut">n/a</span></div></div>`;
+export function firstCallerHtml(tl: Timeline | null, poolCreatedAt: string | null, fr: FrontRunCheck | null = null): string {
+  if (fr && (fr.status === "indication" || fr.status === "bought_before")) {
+    const sold = fr.status === "indication" ? `, sold ${usd(fr.soldAfterUsd)} after` : "";
+    return `<div class="fc frs"><div class="hd mono"><span>⚠ Front-run indication</span><span>details below</span></div>
+      <div class="line">@${escapeHtml(fr.handle)}'s wallet bought <b>${usd(fr.boughtBeforeUsd)}</b> before this tweet${sold}.</div></div>`;
+  }
+  if (!tl) return "";
   const young = !poolCreatedAt || Date.now() - Date.parse(poolCreatedAt) < YOUNG_FIRST_VIEW_MS;
-  if (young || tl.recent24h === undefined) {
+  if (young || !tl.recent24h) {
     const e = (tl.credible ?? tl.first)[0];
-    return `<div class="fc"><div class="hd mono"><span>Earliest seen</span>${e ? "" : `<span class="mut">none yet</span>`}</div>${e ? callerRow(e) : ""}</div>`;
+    if (!e) return "";
+    return `<div class="fc"><div class="hd mono"><span>Earliest seen</span></div>${callerRow(e)}</div>`;
   }
   const top = tl.topRecent ?? null;
-  return `<div class="fc"><div class="hd mono"><span>Callers 24h <b>${tl.recent24h}</b></span>${top ? "<span>Most viewed</span>" : `<span class="mut">quiet</span>`}</div>
+  return `<div class="fc"><div class="hd mono"><span>Callers 24h <b>${tl.recent24h}</b></span>${top ? "<span>Most viewed</span>" : ""}</div>
     ${top ? callerRow(top, { extra: views(top.views) }) : ""}</div>`;
 }
 
 const SOLANA_ADDR = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const SOLANA_TX = /^[1-9A-HJ-NP-Za-km-z]{64,90}$/;
+
+const SNIPER_HEAVY = 25;
 
 function sinceLaunch(sec: number): string {
   return sec < 60 ? `+${sec}s` : sec < 3600 ? `+${Math.round(sec / 60)}m` : `+${Math.round(sec / 3600)}h`;
@@ -305,16 +338,25 @@ export function firstBuyersHtml(fb: FirstBuyers | null, error: string | null): s
   const hd = (right: string) => `<div class="hd mono"><span>First buyers on-chain</span><span>${right}</span></div>`;
   if (!fb) return error ? `<div class="sec">${hd("")}<div class="line mut">Unavailable (${escapeHtml(error)})</div></div>` : "";
   if (fb.buyers.length === 0) return `<div class="sec">${hd("")}<div class="line mut">No buys found in the first ${fb.windowMinutes} min after launch</div></div>`;
+  const tagged = fb.buyers.some((b) => b.kolHandle || b.isCreator);
+  if (!tagged) {
+    const n = fb.firstMinuteBuyers;
+    const line = n > 0
+      ? `<b>${n}</b> wallet${n === 1 ? "" : "s"} bought in the first minute${n >= SNIPER_HEAVY ? ` <span class="amber">(sniper-heavy)</span>` : ""}. No known KOL or creator wallet among the first buyers.`
+      : `No known KOL or creator wallet among the first buyers.`;
+    return `<div class="sec">${hd("")}<div class="line">${line}</div></div>`;
+  }
   const rows = fb.buyers.map((b, i) => {
     const w = SOLANA_ADDR.test(b.wallet)
       ? `<a class="h" href="https://solscan.io/account/${b.wallet}" target="_blank" rel="noopener" title="Wallet on Solscan">${escapeHtml(shortAddr(b.wallet))}</a>`
       : `<span class="h">${escapeHtml(shortAddr(b.wallet))}</span>`;
     const safeSrc = b.kolSourceUrl && /^https:\/\//i.test(b.kolSourceUrl) ? b.kolSourceUrl : null;
+    const creator = b.isCreator ? `<span class="kol" title="Token creator wallet (CoinGecko)">creator</span>` : "";
     const kol = b.kolHandle
       ? (safeSrc ? `<a class="kol" href="${escapeHtml(safeSrc)}" target="_blank" rel="noopener" title="Public source for this wallet">@${escapeHtml(b.kolHandle)}</a>` : `<span class="kol">@${escapeHtml(b.kolHandle)}</span>`)
       : "";
     const tx = SOLANA_TX.test(b.tx) ? `<a href="https://solscan.io/tx/${b.tx}" target="_blank" rel="noopener" title="Buy transaction on Solscan">${usd(b.usd)} ↗</a>` : usd(b.usd);
-    return `<div class="row fb"><span class="n">${two(i + 1)}</span><div class="who"><div class="wl">${w}${kol}</div><div class="m">${sinceLaunch(b.secondsAfterLaunch)} after launch</div></div><span class="p">${tx}</span></div>`;
+    return `<div class="row fb"><span class="n">${two(i + 1)}</span><div class="who"><div class="wl">${w}${kol}${creator}</div><div class="m">${sinceLaunch(b.secondsAfterLaunch)} after launch</div></div><span class="p">${tx}</span></div>`;
   }).join("");
   const snipe = fb.firstMinuteBuyers > 0 ? `<b>${fb.firstMinuteBuyers}</b> in 1st min` : "";
   return `<div class="sec">${hd(snipe)}${rows}${fb.partial ? `<div class="line mut">Busy launch: list may be incomplete.</div>` : ""}</div>`;
@@ -322,7 +364,7 @@ export function firstBuyersHtml(fb: FirstBuyers | null, error: string | null): s
 
 // Details: holder concentration and mint/freeze authority, when CoinGecko has them.
 export function safetyHtml(sf: TokenSafety | null): string {
-  if (!sf) return `<div class="sec"><div class="hd mono"><span>Holders &amp; authority</span></div><div class="line mut">Not available for this token</div></div>`;
+  if (!sf) return "";
   const top = sf.top10Pct;
   const topCls = top === null ? "mut" : top >= 50 ? "down" : top >= 30 ? "amber" : "up";
   const auth = (v: TokenSafety["mintAuthority"]) =>
@@ -333,8 +375,10 @@ export function safetyHtml(sf: TokenSafety | null): string {
     ["Mint", auth(sf.mintAuthority), "Mint authority: Active means new tokens can still be minted"],
     ["Freeze", auth(sf.freezeAuthority), "Freeze authority: Active means wallets can be frozen"],
   ];
+  const known = cells.filter(([, v]) => !v.includes(">n/a<"));
+  if (known.length === 0) return "";
   return `<div class="sec"><div class="hd mono"><span>Holders &amp; authority</span><span>CoinGecko beta</span></div>
-    <div class="stats mini">${cells.map(([k, v, full]) => `<div title="${escapeHtml(full)}"><div class="k mono">${k}</div><div class="v">${v}</div></div>`).join("")}</div></div>`;
+    <div class="stats mini">${known.map(([k, v, full]) => `<div title="${escapeHtml(full)}"><div class="k mono">${k}</div><div class="v">${v}</div></div>`).join("")}</div></div>`;
 }
 
 // Details: pool facts and links.

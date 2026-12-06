@@ -212,7 +212,7 @@ export function createApp(
       try {
         const cached = await firstBuyersCache.wrap(fbKey, () => fetchFirstBuyers(cg(), launchPool, result.pool.tokenAddress, launchedAt));
         // Copy, then tag known KOL wallets fresh (wallets can be added at any time).
-        firstBuyers = { ...cached, buyers: cached.buyers.map((b) => ({ ...b })) };
+        firstBuyers = { ...cached, buyers: cached.buyers.map((b) => ({ ...b, isCreator: !!safety?.developerAddress && b.wallet === safety.developerAddress })) };
         try {
           const kols = await store.kolByWallets(firstBuyers.buyers.map((b) => b.wallet));
           for (const b of firstBuyers.buyers) {

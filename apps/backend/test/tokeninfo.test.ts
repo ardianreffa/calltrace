@@ -7,14 +7,14 @@ describe("token info", () => {
     const info = { data: { attributes: {
       image_url: "https://assets.coingecko.com/x.png",
       holders: { count: 2711, distribution_percentage: { top_10: "53.34", "11_20": "6.1", "21_40": "5", rest: "35.5" }, last_updated: "2026-12-05T10:00:00Z" },
-      mint_authority: "no", freeze_authority: "yes",
+      mint_authority: "no", freeze_authority: "yes", developer_address: "DevWallet111111111111111111111111111111111",
     } } };
-    expect(toSafety(info)).toEqual({ holders: 2711, top10Pct: 53.34, mintAuthority: "revoked", freezeAuthority: "active", updatedAt: "2026-12-05T10:00:00Z" });
+    expect(toSafety(info)).toEqual({ holders: 2711, top10Pct: 53.34, mintAuthority: "revoked", freezeAuthority: "active", updatedAt: "2026-12-05T10:00:00Z", developerAddress: "DevWallet111111111111111111111111111111111" });
     expect(logoFrom(info)).toBe("https://assets.coingecko.com/x.png");
   });
 
   it("returns nulls when fields are missing", () => {
-    expect(toSafety({ data: { attributes: {} } })).toEqual({ holders: null, top10Pct: null, mintAuthority: null, freezeAuthority: null, updatedAt: null });
+    expect(toSafety({ data: { attributes: {} } })).toEqual({ holders: null, top10Pct: null, mintAuthority: null, freezeAuthority: null, updatedAt: null, developerAddress: null });
     expect(toSafety({})).toBeNull();
     expect(logoFrom({ data: { attributes: { image_url: "http://x" } } })).toBeNull();
   });
