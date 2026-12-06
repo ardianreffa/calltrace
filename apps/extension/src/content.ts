@@ -1,20 +1,14 @@
 // Content script on x.com: marks cashtags / contract addresses and shows a hover card.
 import { extractAddresses, extractCashtags } from "./extract";
-import { age, shortDate, usd } from "./format";
-import type { FrontRunCheck, ResolveResult, SightingItem, SinceTweet, SubmitResult, Timeline, TimelineEntry, TweetSignals } from "./types";
-
-const ATTRIBUTION = "Data by CoinGecko API";
+import { shortDate } from "./format";
+import { CARD_CSS, brandHtml, callersHtml, earlierHtml, escapeHtml, footHtml, frontRunHtml, heroHtml, messageHtml, statsHtml, tokenHtml } from "./card";
+import type { ResolveResult, SightingItem, SubmitResult, TweetSignals } from "./types";
 
 // One shadow-DOM host so X's CSS cannot touch the card.
 const host = document.createElement("div");
 host.style.cssText = "position:fixed;z-index:2147483647;top:0;left:0;pointer-events:none";
 const shadow = host.attachShadow({ mode: "open" });
-shadow.innerHTML = `<style>
-  .card{display:none;position:fixed;min-width:240px;max-width:300px;max-height:calc(100vh - 16px);overflow-y:auto;overscroll-behavior:contain;padding:12px;border-radius:12px;
-    background:#0f1419;color:#e7e9ea;font:13px/1.4 system-ui,sans-serif;box-shadow:0 8px 24px rgba(0,0,0,.4);pointer-events:auto}
-  .card.open{display:block} .name{font-weight:700;font-size:14px} .row{display:flex;justify-content:space-between;margin-top:4px}
-  .muted{color:#8b98a5} .head{display:flex;align-items:center;gap:8px} .logo{width:24px;height:24px;border-radius:50%;flex:none;object-fit:cover} .logo.fallback{display:inline-flex;align-items:center;justify-content:center;background:#1d9bf0;color:#fff;font-weight:700;font-size:12px} .name{font-weight:700;font-size:15px} .price{font-weight:600} .ca{margin-top:2px;font:12px ui-monospace,monospace;color:#8b98a5;cursor:pointer} .copy{color:#1d9bf0} .grid{display:grid;grid-template-columns:auto 1fr;gap:3px 12px;margin-top:8px} .grid span:nth-child(even){text-align:right} .foot{display:flex;justify-content:space-between;align-items:center;margin-top:8px} .foot a{color:#1d9bf0;text-decoration:none;font-size:12px} .sect{font-weight:700;margin-bottom:2px} .call{font-size:12px;margin-top:2px} .call.mine{background:rgba(29,155,240,.15);border-radius:6px;padding:1px 4px} .rank{font-weight:700;color:#ffd166} .alert{color:#f4212e;font-weight:600;font-size:12px} .call a,.note a{color:#1d9bf0;text-decoration:none} .note{font-size:10px;color:#8b98a5;margin-top:3px} .foot .attr{margin-top:0} .since{margin-top:8px;padding-top:6px;border-top:1px solid #2f3336} .up{color:#00ba7c} .down{color:#f4212e} .warn{margin-top:6px;color:#ffd166;font-size:12px} .attr{margin-top:8px;font-size:11px;color:#8b98a5} .ok{color:#00ba7c;font-weight:700} .chain{display:inline-flex;align-items:center;gap:3px;padding:1px 6px 1px 4px;border-radius:999px;background:#1e2329;color:#c9d1d9;font-size:10px;font-weight:600;line-height:14px} .chain svg{width:10px;height:10px} .card.pinned{outline:1px solid #1d9bf0} .earlier{margin-top:4px;font-size:12px} .earlier summary{color:#1d9bf0;cursor:pointer;list-style:none} .earlier form{display:flex;gap:4px;margin-top:4px} .earlier input{flex:1;min-width:0;background:#000;color:#e7e9ea;border:1px solid #2f3336;border-radius:6px;padding:3px 6px;font:12px system-ui,sans-serif} .earlier button{background:#1d9bf0;color:#fff;border:0;border-radius:6px;padding:3px 8px;font:600 12px system-ui,sans-serif;cursor:pointer} .earlier .msg{margin-top:3px}
-</style><div class="card"></div>`;
+shadow.innerHTML = `<style>${CARD_CSS}</style><div class="card"></div>`;
 document.documentElement.appendChild(host);
 const card = shadow.querySelector(".card") as HTMLDivElement;
 
@@ -54,9 +48,6 @@ function resolve(q: string, meta: TweetMeta, signals: TweetSignals = {}): Promis
   return attempt;
 }
 
-function escapeHtml(s: string) {
-  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
-}
 
 // Tweet time from the <time datetime> in the tweet that holds the pill, as unix seconds.
 // X does not always wrap tweets in <article>, so walk up from the pill to the nearest ancestor that
@@ -142,10 +133,6 @@ async function tweetSignals(anchor: Element): Promise<TweetSignals> {
   return out;
 }
 
-function pct(n: number) {
-  const sign = n > 0 ? "+" : "";
-  return `${sign}${Math.abs(n) >= 100 ? n.toFixed(0) : n.toFixed(1)}%`;
-}
 
 // Keeps the card fully on screen: beside the pill when it fits, otherwise to its left, and
 // shifted up as far as needed for pills near the bottom. Taller than the screen = scrolls.
@@ -162,20 +149,13 @@ function placeCard(anchor: Element) {
   card.style.top = `${top}px`;
 }
 
-// Calltrace covers Solana only: a small badge in the card header says so. Inline SVG (Solana's
-// three-bar mark), so nothing is fetched.
-const SOLANA_BADGE = `<span class="chain" title="Solana">
-  <svg viewBox="0 0 24 20" aria-hidden="true"><defs><linearGradient id="ctsol" x1="0" y1="0" x2="1" y2="1">
-  <stop offset="0" stop-color="#00FFA3"/><stop offset="1" stop-color="#DC1FFF"/></linearGradient></defs>
-  <path fill="url(#ctsol)" d="M4 0h20l-4 4H0zM0 8h20l4 4H4zM4 16h20l-4 4H0z"/></svg>Solana</span>`;
-
 let lastAnchor: Element | null = null;
 
 async function showCard(q: string, anchor: Element, refresh = false, flash = "") {
   lastAnchor = anchor;
   // A refresh (after adding a tweet) keeps the current content, so the card does not shrink
   // under the mouse and close itself.
-  if (!refresh) card.innerHTML = `<div class="muted">Loading ${escapeHtml(q)}…</div><div class="attr">${ATTRIBUTION}</div>`;
+  if (!refresh) card.innerHTML = messageHtml(`Loading ${escapeHtml(q)}…`, pinned);
   card.classList.add("open");
   placeCard(anchor);
   const req = ++cardRequest;
@@ -186,37 +166,23 @@ async function showCard(q: string, anchor: Element, refresh = false, flash = "")
   if (req !== cardRequest || !card.classList.contains("open")) return;
   if (!res.ok) {
     const msg = res.error === "not found" ? `No Solana pool found for ${escapeHtml(q)}` : `Could not load ${escapeHtml(q)}: ${escapeHtml(res.error)}`;
-    card.innerHTML = `<div class="muted">${msg}</div><div class="attr">${ATTRIBUTION}</div>`;
+    card.innerHTML = messageHtml(msg, pinned);
+    wirePin();
     placeCard(anchor);
     return;
   }
   const p = res.pool;
-  const ch = p.change24hPct ?? null;
   const symbol = escapeHtml(p.name.split(" / ")[0] ?? p.name);
-  const cap = p.marketCapUsd ? ["Market cap", p.marketCapUsd] : ["FDV", p.fdvUsd ?? null];
   card.innerHTML = `
-    <div class="head">
-      ${logo(res.imageUrl ?? null, symbol)}
-      <span class="name">${symbol}</span>${SOLANA_BADGE}
-      <span class="price">${usd(p.priceUsd)}</span>
-      ${ch === null ? "" : `<span class="${ch >= 0 ? "up" : "down"}">${pct(ch)} 24h</span>`}
+    <div class="top"><div class="glow"></div>${brandHtml(pinned)}${tokenHtml(p, symbol, res.imageUrl ?? null)}
+      ${res.ambiguous ? `<div class="amb">Unverified match. Other tokens use this ticker: ${res.alternatives.map((a) => escapeHtml(a.name)).join(", ") || "none listed"}</div>` : ""}
     </div>
-    <div class="ca" title="Click to copy the contract address">${escapeHtml(shortAddr(p.tokenAddress))} <span class="copy">copy</span></div>
-    <div class="grid">
-      <span class="muted">${cap[0]}</span><span>${usd(cap[1] as number | null)}</span>
-      <span class="muted">Liquidity</span><span>${usd(p.liquidityUsd)}</span>
-      <span class="muted">Volume 24h</span><span>${usd(p.volume24hUsd ?? null)}</span>
-      <span class="muted">Pool age</span><span>${age(p.poolCreatedAt)}</span>
-    </div>
-    ${sinceRows(res.sinceTweet ?? null, res.sinceTweetError ?? (t === undefined ? "tweet time not found on the page" : null))}
-    ${timelineRows(res.timeline ?? null, res.timelineError ?? null, res.recordSkipped ?? null)}
-    ${earlierForm()}
-    ${frontRunRows(res.frontRun ?? null, res.frontRunError ?? null)}
-    ${res.ambiguous ? `<div class="warn">Unverified match. Other tokens use this ticker: ${res.alternatives.map((a) => escapeHtml(a.name)).join(", ") || "none listed"}</div>` : ""}
-    <div class="foot">
-      ${res.coingeckoUrl ? `<a href="${escapeHtml(res.coingeckoUrl)}" target="_blank" rel="noopener">View on CoinGecko</a>` : "<span></span>"}
-      <span class="attr">${ATTRIBUTION}</span>
-    </div>`;
+    ${heroHtml(res.sinceTweet ?? null, res.sinceTweetError ?? (t === undefined ? "tweet time not found on the page" : null))}
+    ${statsHtml(p)}
+    ${callersHtml(res.timeline ?? null, res.timelineError ?? null, res.recordSkipped ?? null).replace(/<\/div>$/, `${earlierHtml()}</div>`)}
+    ${frontRunHtml(res.frontRun ?? null, res.frontRunError ?? null)}
+    ${footHtml(res.coingeckoUrl)}`;
+  wirePin();
   card.querySelector<HTMLImageElement>("img.logo")?.addEventListener("error", (e) => {
     const img = e.currentTarget as HTMLImageElement;
     const span = document.createElement("span");
@@ -233,112 +199,30 @@ async function showCard(q: string, anchor: Element, refresh = false, flash = "")
   placeCard(anchor);
   const caEl = card.querySelector<HTMLElement>(".ca");
   caEl?.addEventListener("click", async () => {
+    const btn = caEl.querySelector<HTMLElement>(".copy")!;
     try {
       await navigator.clipboard.writeText(p.tokenAddress);
-      caEl.querySelector(".copy")!.textContent = "copied";
+      btn.textContent = "copied";
     } catch {
-      caEl.querySelector(".copy")!.textContent = "copy failed";
+      btn.textContent = "copy failed";
     }
   });
 }
 
 // Token logo from CoinGecko, or a circle with the first letter when there is none or it fails to load.
-function logo(url: string | null, symbol: string): string {
-  const initial = escapeHtml((symbol.replace(/^\$/, "")[0] ?? "?").toUpperCase());
-  const fallback = `<span class="logo fallback">${initial}</span>`;
-  if (!url || !(url.startsWith("https://") || url.startsWith("data:image/"))) return fallback;
-  return `<img class="logo" src="${escapeHtml(url)}" alt="" referrerpolicy="no-referrer" data-initial="${initial}">`;
-}
 
-function shortAddr(a: string) {
-  return a.length > 12 ? `${a.slice(0, 4)}…${a.slice(-4)}` : a;
-}
 
 let hideTimer: number | undefined;
-function sinceRows(st: SinceTweet | null, error: string | null): string {
-  if (!st) {
-    // Say why the "since this tweet" numbers are missing instead of silently hiding them.
-    return error ? `<div class="since"><div class="muted">Since this tweet: unavailable (${escapeHtml(error)})</div></div>` : "";
-  }
-  const change = st.changePct === null ? "n/a" : pct(st.changePct);
-  const color = st.changePct === null ? "" : st.changePct >= 0 ? "up" : "down";
-  const fromPeak = st.peakSinceTweet && st.peakSinceTweet > 0 && st.changePct !== null
-    ? `<div class="row"><span class="muted">Peak since tweet</span><span>${usd(st.peakSinceTweet)}</span></div>` : "";
-  return `<div class="since">
-    <div class="row"><span class="muted">Price at this tweet</span><span>${usd(st.priceAtTweet)}</span></div>
-    <div class="row"><span class="muted">Since this tweet</span><span class="${color}"><b>${change}</b></span></div>
-    ${fromPeak}
-  </div>`;
-}
 
-function after(mins: number | null): string {
-  if (mins === null) return "";
-  if (mins < 0) return "before pool";
-  if (mins < 60) return `${mins}m after pool`;
-  if (mins < 48 * 60) return `${Math.round(mins / 60)}h after pool`;
-  return `${Math.round(mins / 1440)}d after pool`;
-}
 
 // Time since pool launch only means something for young tokens; older ones show the tweet date.
 const YOUNG_POOL_MINS = 30 * 1440;
-function when(e: TimelineEntry): string {
-  const m = e.minutesAfterPool;
-  return m !== null && m < YOUNG_POOL_MINS ? after(m) : shortDate(e.tweetedAt);
-}
 
-function earlier(aIso: string, bIso: string): string {
-  const mins = Math.round((Date.parse(bIso) - Date.parse(aIso)) / 60000);
-  if (!(mins > 0)) return "";
-  return mins < 60 ? `${mins}m earlier` : mins < 48 * 60 ? `${Math.round(mins / 60)}h earlier` : `${Math.round(mins / 1440)}d earlier`;
-}
 
 // "Who called it first": the earliest credible callers (spam filtered), where this tweet sits,
 // and the raw first mention when a filtered post came before them.
-function timelineRows(tl: Timeline | null, error: string | null, skipped: string | null): string {
-  const box = (title: string, inner: string) => `<div class="since"><div class="sect">${title}</div>${inner}</div>`;
-  if (!tl) return box("First callers", `<div class="muted">Unavailable (${escapeHtml(error ?? "no data")})</div>`);
-  if (tl.total === 0) {
-    return box("First callers", `<div class="muted">No calls recorded yet${skipped ? ` (this tweet was not recorded: ${escapeHtml(skipped)})` : ""}</div>`);
-  }
-  // Older backends send no credible list: treat every mention as credible.
-  const credible = tl.credible ?? tl.first;
-  const credibleTotal = tl.credibleTotal ?? tl.total;
-  const thisRank = tl.credible ? tl.thisCredibleRank ?? null : tl.thisRank;
-  const flagsOf = (e: TimelineEntry) => (e.flags?.length ? ` <span class="muted">(filtered: ${escapeHtml(e.flags.join(", "))})</span>` : "");
-  const note = `<div class="note">From tweets seen by Calltrace users so far: older tweets found later move up. Not counted: replies, 4+ cashtags, copy-paste text, low views.</div>`;
-  const notCounted = tl.thisFlags?.length ? `<div class="warn">This tweet is not counted: ${escapeHtml(tl.thisFlags.join(", "))}</div>` : "";
-  const rawFirst = tl.first[0];
-  const firstMention = rawFirst && rawFirst.flags?.length && rawFirst.tweetId !== credible[0]?.tweetId
-    ? `<div class="call"><span class="muted">First mention:</span> @${escapeHtml(rawFirst.handle)} <span class="muted">${credible[0] ? earlier(rawFirst.tweetedAt, credible[0].tweetedAt) : when(rawFirst)}</span>${flagsOf(rawFirst)}</div>`
-    : "";
-  const title = `First callers <span class="muted">(${credibleTotal} credible${tl.total !== credibleTotal ? ` · ${tl.total} mentions` : ""})</span>`;
-  if (credibleTotal === 0) {
-    return box(title, `<div class="muted">No credible caller yet.</div>${firstMention}${notCounted}${note}`);
-  }
-  if (credibleTotal === 1 && thisRank === 1) {
-    return box(title, `<div class="call mine"><span class="rank">#1</span> This tweet is the first credible call Calltrace has seen for this token</div>${firstMention}${note}`);
-  }
-  const rows = credible.slice(0, 3).map((e) => {
-    const mine = thisRank === e.rank ? " mine" : "";
-    const now = e.changeSinceCallPct === null ? "" : ` · <span class="${e.changeSinceCallPct >= 0 ? "up" : "down"}">${pct(e.changeSinceCallPct)}</span>`;
-    const tick = e.verified ? ` <span class="ok" title="Author confirmed on X">✓</span>` : "";
-    return `<div class="call${mine}"><span class="rank">#${e.rank}</span> @${escapeHtml(e.handle)}${tick} <span class="muted">${when(e)}${e.priceAtTweet !== null ? ` · at ${usd(e.priceAtTweet)}` : ""}</span>${now}</div>`;
-  }).join("");
-  let me = "";
-  if (thisRank && thisRank > 3) {
-    const e = credible.find((x) => x.rank === thisRank);
-    const vs = e?.vsFirstCallPct ?? null;
-    me = `<div class="call mine">This tweet: call #${thisRank} of ${credibleTotal}${vs !== null ? `, price ${pct(vs)} vs first caller` : ""}</div>`;
-  }
-  return box(title, `${rows}${me}${firstMention}${notCounted}${note}`);
-}
 
 // "Someone called this earlier?": paste a tweet link; the backend checks it on X (oEmbed).
-function earlierForm(): string {
-  return `<details class="earlier"><summary>Someone called this earlier? Add the tweet</summary>
-    <form><input name="url" placeholder="https://x.com/name/status/…" autocomplete="off" /><button type="submit">Add</button></form>
-    <div class="msg muted"></div></details>`;
-}
 
 function wireEarlierForm(token: string, refresh: (note: string) => void) {
   const form = card.querySelector<HTMLFormElement>(".earlier form");
@@ -365,30 +249,8 @@ function wireEarlierForm(token: string, refresh: (note: string) => void) {
   });
 }
 
-function rel(mins: number): string {
-  const a = Math.abs(mins);
-  const span = a < 60 ? `${a}m` : a < 48 * 60 ? `${Math.round(a / 60)}h` : `${Math.round(a / 1440)}d`;
-  return mins < 0 ? `${span} before tweet` : `${span} after tweet`;
-}
 
 // Front-run check for the tweet's author. Worded as an indication, always with evidence links.
-function frontRunRows(fr: FrontRunCheck | null, error: string | null): string {
-  if (!fr && !error) return "";
-  const box = (inner: string) => `<div class="since"><div class="sect">Front-run check</div>${inner}</div>`;
-  if (!fr) return box(`<div class="muted">Unavailable (${escapeHtml(error!)})</div>`);
-  const who = `@${escapeHtml(fr.handle)}`;
-  if (fr.status === "no_known_wallet") return box(`<div class="muted">No public wallet on file for ${who}</div>`);
-  const safeUrl = fr.sourceUrl && /^https:\/\//i.test(fr.sourceUrl) ? fr.sourceUrl : null;
-  const source = safeUrl ? ` <a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener">wallet source</a>` : "";
-  if (fr.status === "no_trades") return box(`<div class="muted">${who}'s known wallet did not trade this token around this tweet.${source}</div>`);
-  const proof = fr.evidence.slice(0, 3).map((e) =>
-    `<div class="call"><a href="https://solscan.io/tx/${encodeURIComponent(e.tx)}" target="_blank" rel="noopener">${e.side === "buy" ? "Bought" : "Sold"} ${usd(e.usd)}</a> <span class="muted">${rel(e.minutesFromTweet)}</span></div>`,
-  ).join("");
-  const headline = fr.status === "indication"
-    ? `<div class="alert">Front-run indication: ${who}'s wallet bought ${usd(fr.boughtBeforeUsd)} before this tweet and sold ${usd(fr.soldAfterUsd)} after it.</div>`
-    : `<div class="warn">${who}'s wallet bought ${usd(fr.boughtBeforeUsd)} before this tweet (no sell seen yet).</div>`;
-  return box(`${headline}${proof}<div class="note">Indication only, not proof. Public wallet link:${source || " n/a"}</div>`);
-}
 
 // Hover intent: the card closes 300ms after the mouse leaves both pill and card, never while
 // the mouse is over the card, while its input has focus, or while it is pinned (pill clicked).
@@ -409,6 +271,17 @@ function cardBusy(): boolean {
 function hideCard() {
   clearTimeout(hideTimer);
   hideTimer = window.setTimeout(() => { if (!cardBusy()) closeCard(); }, CLOSE_DELAY_MS);
+}
+
+// The pin button in the brand row toggles the pinned state.
+function wirePin() {
+  card.querySelector<HTMLButtonElement>(".pin")?.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (pinned) { pinned = false; card.classList.remove("pinned"); } else pinCard();
+    const b = e.currentTarget as HTMLButtonElement;
+    b.setAttribute("aria-label", pinned ? "Unpin card" : "Pin card");
+  });
 }
 
 function pinCard() {
@@ -434,12 +307,14 @@ card.addEventListener("mouseleave", hideCard);
 // itself. It adds a small "CT" pill right after it; the pill opens our card.
 function pill(q: string): HTMLElement {
   const el = document.createElement("span");
-  el.textContent = "Trace";
   el.title = "Calltrace: check this token";
   el.dataset.calltrace = "pill";
+  el.innerHTML = PILL_ICON;
+  el.append("TRACE");
   el.style.cssText =
-    "display:inline-block;margin:0 2px 0 3px;padding:0 5px;border-radius:999px;font:700 10px/16px system-ui,sans-serif;" +
-    "background:#1d9bf0;color:#fff;cursor:pointer;vertical-align:middle;user-select:none";
+    "display:inline-flex;align-items:center;gap:4px;margin:0 2px 0 4px;padding:1px 5px 1px 2px;border-radius:5px;vertical-align:middle;" +
+    "background:#050605;border:1px solid rgba(141,198,63,.6);box-shadow:0 0 12px rgba(141,198,63,.35);color:#fff;cursor:pointer;user-select:none;" +
+    "font:500 10px/14px 'CT JetBrains Mono','JetBrains Mono',ui-monospace,Menlo,monospace;letter-spacing:.06em";
   const open = (e: Event) => {
     e.preventDefault();
     e.stopPropagation();
@@ -456,6 +331,29 @@ function pill(q: string): HTMLElement {
   el.addEventListener("mouseleave", hideCard);
   return el;
 }
+
+const PILL_ICON = `<span style="width:14px;height:14px;border-radius:3px;background:#8DC63F;display:inline-flex;align-items:center;justify-content:center"><svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="#050605" stroke-width="3"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/></svg></span>`;
+
+// Fonts ship with the extension (x.com's CSP blocks font CDNs). Loaded from bytes through the
+// FontFace API, which page CSP does not block; the card falls back to system fonts meanwhile.
+function loadFonts() {
+  const files: [string, string, string][] = [
+    ["CT Inter Tight", "300", "inter-tight-latin-300-normal.woff2"],
+    ["CT Inter Tight", "400", "inter-tight-latin-400-normal.woff2"],
+    ["CT Inter Tight", "500", "inter-tight-latin-500-normal.woff2"],
+    ["CT JetBrains Mono", "400", "jetbrains-mono-latin-400-normal.woff2"],
+    ["CT JetBrains Mono", "500", "jetbrains-mono-latin-500-normal.woff2"],
+  ];
+  if (!globalThis.chrome?.runtime?.getURL || typeof FontFace === "undefined") return;
+  for (const [family, weight, file] of files) {
+    fetch(chrome.runtime.getURL(`fonts/${file}`))
+      .then((r) => r.arrayBuffer())
+      .then((buf) => new FontFace(family, buf, { weight }).load())
+      .then((face) => document.fonts.add(face))
+      .catch(() => { /* system fonts */ });
+  }
+}
+loadFonts();
 
 const isPill = (n: Element | null) => (n as HTMLElement | null)?.dataset?.calltrace === "pill";
 

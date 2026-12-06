@@ -1,0 +1,267 @@
+// Card look ("01 Glow", design spec v3): black card, CoinGecko green glow and stepped chart,
+// white light grotesk type, small mono labels. Pure render helpers; behaviour lives in content.ts.
+
+import { age, shortDate, usd } from "./format";
+import type { FrontRunCheck, PoolSummary, SinceTweet, Timeline, TimelineEntry } from "./types";
+
+export const ATTRIBUTION = "Data by CoinGecko API";
+
+export function escapeHtml(s: string) {
+  return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+}
+
+// Signed percent with a true minus sign.
+export function pct(n: number) {
+  const body = Math.abs(n) >= 100 ? Math.abs(n).toFixed(0) : Math.abs(n).toFixed(1);
+  return `${n > 0 ? "+" : n < 0 ? "−" : ""}${body}%`;
+}
+
+const SANS = `"Helvetica Neue","CT Inter Tight",Helvetica,Arial,sans-serif`;
+const MONO = `"CT JetBrains Mono","JetBrains Mono",ui-monospace,Menlo,monospace`;
+
+export const CARD_CSS = `
+  .card{display:none;position:fixed;width:340px;box-sizing:border-box;max-height:calc(100vh - 16px);overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;
+    border-radius:18px;background:#050605;color:#fff;border:1px solid rgba(255,255,255,.14);box-shadow:0 24px 60px rgba(0,0,0,.45);
+    font:400 13px/1.4 ${SANS};pointer-events:auto;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) transparent}
+  .card.open{display:block}
+  .card.pinned{border-color:#8DC63F;box-shadow:0 0 0 1px #8DC63F,0 0 28px rgba(141,198,63,.35),0 24px 60px rgba(0,0,0,.55)}
+  .mono{font-family:${MONO};font-weight:500;letter-spacing:.06em;text-transform:uppercase}
+  .mut{color:rgba(255,255,255,.58)} .up{color:#A6E05A} .down{color:#FF8A75} a{color:#A6E05A;text-decoration:none} a:hover{text-decoration:underline}
+  .top{position:relative;padding:14px 16px 0}
+  .glow{position:absolute;left:-40px;right:-40px;top:-120px;height:250px;pointer-events:none;
+    background:radial-gradient(50% 50% at 50% 50%,rgba(166,224,90,.55) 0%,rgba(141,198,63,.28) 35%,rgba(141,198,63,.06) 62%,rgba(5,6,5,0) 75%)}
+  .brand{position:relative;display:flex;justify-content:space-between;align-items:center}
+  .brand .l,.brand .r{display:flex;align-items:center;gap:7px}
+  .mark{width:20px;height:20px;border-radius:4px;background:#8DC63F;display:inline-flex;align-items:center;justify-content:center}
+  .brand .name{font:500 10.5px/1 ${MONO};letter-spacing:.08em}
+  .chain{font:500 9.5px/1 ${MONO};letter-spacing:.06em;padding:5px 7px;border-radius:4px;border:1px solid rgba(255,255,255,.22);color:rgba(255,255,255,.85);background:rgba(5,6,5,.5)}
+  .pin{width:28px;height:28px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;color:rgba(255,255,255,.75);background:rgba(5,6,5,.5);border:1px solid rgba(255,255,255,.22);padding:0}
+  .card.pinned .pin{color:#050605;background:#8DC63F;border-color:#8DC63F}
+  .tok{position:relative;display:flex;align-items:flex-end;justify-content:space-between;gap:8px;margin-top:22px}
+  .tok .l{display:flex;align-items:center;gap:10px;min-width:0}
+  .logo{width:38px;height:38px;flex:none;border-radius:50%;object-fit:cover;background:#1a1f16}
+  .logo.fallback{display:inline-flex;align-items:center;justify-content:center;background:#8DC63F;color:#050605;font-weight:600;font-size:14px}
+  .sym{font-size:30px;line-height:1;font-weight:400;letter-spacing:-.04em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .ca{display:flex;align-items:center;margin-top:4px;font:400 10.5px ${MONO};color:rgba(255,255,255,.6);cursor:pointer}
+  .copy{border:0;background:none;padding:2px 4px;cursor:pointer;color:#A6E05A;display:inline-flex;font:400 10px ${MONO}}
+  .price{text-align:right;flex:none} .price .v{font-size:22px;line-height:1;font-weight:300;letter-spacing:-.03em} .price .d{font:500 10.5px ${MONO};margin-top:5px;letter-spacing:.04em}
+  .amb{position:relative;margin:10px 0 0;padding:8px 10px;border-radius:8px;border:1px solid rgba(245,184,61,.4);background:rgba(245,184,61,.08);font-size:11.5px;color:#F5B83D}
+  .hero{margin:16px 0 0;padding:0 16px}
+  .hero .lab{display:flex;justify-content:space-between;font-size:9.5px;color:rgba(255,255,255,.55)}
+  .big{font-size:60px;line-height:.95;font-weight:300;letter-spacing:-.06em;margin-top:6px}
+  .chart{position:relative;margin-top:10px}
+  .bars{display:flex;gap:2px;align-items:flex-end;height:74px;padding-top:18px;box-sizing:border-box;border-bottom:1px solid rgba(255,255,255,.18)}
+  .bars span{flex:1;background:linear-gradient(180deg,#A6E05A 0%,#6A9E2E 30%,rgba(141,198,63,.25) 75%,rgba(141,198,63,0) 100%)}
+  .bars span.pk{background:linear-gradient(180deg,#E4FFB8 0%,#A6E05A 25%,rgba(141,198,63,.2) 100%)}
+  .peak{position:absolute;top:-4px;transform:translateX(-50%);font:500 9.5px/1 ${MONO};padding:4px 6px;border-radius:3px;background:#A6E05A;color:#050605;white-space:nowrap;text-transform:uppercase}
+  .axis{display:flex;justify-content:space-between;font:400 9px ${MONO};color:rgba(255,255,255,.55);margin-top:5px;letter-spacing:.06em}
+  .hero .na{margin-top:6px;font-size:12px}
+  .stats{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));margin:14px 16px 0;border-top:1px solid rgba(255,255,255,.1)}
+  .stats>div{padding:11px 0;border-bottom:1px solid rgba(255,255,255,.1)} .stats>div:nth-child(even){padding-left:14px;border-left:1px solid rgba(255,255,255,.1)}
+  .stats .k{font-size:9px;color:rgba(255,255,255,.55)} .stats .v{font-size:19px;font-weight:300;letter-spacing:-.03em;margin-top:3px}
+  .sec{padding:16px 16px 0}
+  .sec .hd{display:flex;justify-content:space-between;align-items:baseline;font-size:9.5px;color:rgba(255,255,255,.55)} .sec .hd b{color:#fff;font-weight:500}
+  .row{display:flex;align-items:center;gap:10px;padding:9px 0;border-bottom:1px solid rgba(255,255,255,.08)}
+  .row.mine{background:linear-gradient(90deg,rgba(141,198,63,.14),rgba(141,198,63,0));margin:0 -16px;padding-left:16px;padding-right:16px}
+  .row .n{font:400 10.5px ${MONO};color:rgba(255,255,255,.5);width:18px;flex:none}
+  .row .who{flex:1;min-width:0} .row .h{display:flex;align-items:center;gap:5px;font-size:14px;letter-spacing:-.01em;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .row .m{font:400 10px ${MONO};color:rgba(255,255,255,.5);margin-top:2px;text-transform:uppercase}
+  .row .p{font-size:14px;letter-spacing:-.02em;flex:none}
+  .me{position:relative;overflow:hidden;margin-top:12px;display:flex;align-items:center;justify-content:space-between;gap:8px;padding:12px 14px;border-radius:10px;
+    border:1px solid rgba(141,198,63,.45);background:radial-gradient(90% 140% at 0% 50%,rgba(141,198,63,.30),rgba(141,198,63,.04) 70%),#0A0E07}
+  .me .lab{font-size:9px;letter-spacing:.08em;color:#A6E05A} .me .num{font-size:26px;line-height:1.05;font-weight:300;letter-spacing:-.04em;margin-top:3px}
+  .me .of{font-size:14px;color:rgba(255,255,255,.6);letter-spacing:0} .me .sub{font-size:11px;color:rgba(255,255,255,.62);margin-top:2px}
+  .tag{font:500 9.5px ${MONO};letter-spacing:.06em;text-transform:uppercase;padding:5px 8px;border-radius:4px;white-space:nowrap;flex:none}
+  .tag.late{background:#F5B83D;color:#1A1204} .tag.early{background:#A6E05A;color:#050605}
+  .line{font-size:12px;margin-top:8px} .warn{margin-top:8px;font-size:11.5px;color:#F5B83D}
+  .note{margin:10px 0 0;font-size:11px;line-height:1.45;color:rgba(255,255,255,.58)}
+  .earlier{margin-top:6px;font-size:12.5px} .earlier summary{color:#A6E05A;cursor:pointer;list-style:none} .earlier summary::-webkit-details-marker{display:none}
+  .earlier form{display:flex;gap:6px;margin-top:8px}
+  .earlier input{flex:1;min-width:0;background:#0A0E07;color:#fff;border:1px solid rgba(141,198,63,.45);border-radius:6px;padding:6px 8px;font:400 11px ${MONO}}
+  .earlier input:focus{outline:none;border-color:#A6E05A}
+  .earlier button{background:#8DC63F;color:#050605;border:0;border-radius:6px;padding:0 12px;min-height:28px;font:500 10px ${MONO};letter-spacing:.06em;text-transform:uppercase;cursor:pointer}
+  .earlier .msg{margin-top:6px;font-size:11.5px;color:rgba(255,255,255,.62)} .earlier .msg.ok{color:#A6E05A}
+  .fr{padding:16px 16px 14px} .fr .hd{font-size:9.5px;color:rgba(255,255,255,.55)}
+  .frbox{margin-top:8px;padding:12px 14px;border-radius:10px;border:1px solid rgba(245,184,61,.4);background:rgba(245,184,61,.08)}
+  .frbox .t{display:flex;align-items:center;gap:6px;font-size:15px;letter-spacing:-.02em;color:#F5B83D}
+  .frbox p{margin:5px 0 0;font-size:12px;line-height:1.45} .frbox .ev{margin-top:6px;font-size:11px} .frbox .ev div{margin-top:2px}
+  .frbox .ft{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:8px;font-size:11px}
+  .clean{margin-top:6px;display:flex;align-items:baseline;gap:8px} .clean b{font-size:22px;font-weight:300;letter-spacing:-.04em;color:#A6E05A}
+  .clean span,.fr .none{font-size:12px;color:rgba(255,255,255,.6)} .fr .none{margin-top:6px} .fr .none b{color:#fff;font-weight:400}
+  .foot{display:flex;justify-content:space-between;align-items:center;padding:12px 16px 14px;border-top:1px solid rgba(255,255,255,.1)}
+  .foot a{font-size:12.5px} .foot .attr{font:400 9.5px ${MONO};letter-spacing:.04em;color:rgba(255,255,255,.55);text-transform:uppercase}
+  .msgcard{padding:16px} .msgcard .attr{margin-top:10px;font:400 9.5px ${MONO};letter-spacing:.04em;color:rgba(255,255,255,.55);text-transform:uppercase}
+`;
+
+const MARK = `<span class="mark" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#050605" stroke-width="2.6"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/></svg></span>`;
+const PIN = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 3h6l-1 6 4 4H6l4-4z"/><path d="M12 13v8"/></svg>`;
+const COPY = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>`;
+export const TICK = `<svg width="13" height="13" viewBox="0 0 24 24" role="img" aria-label="Verified author"><title>Author confirmed on X</title><circle cx="12" cy="12" r="10" fill="#8DC63F"/><path d="M7.5 12.5l3 3 6-6.5" fill="none" stroke="#050605" stroke-width="2.6"/></svg>`;
+const WARN = `<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.25" aria-hidden="true"><path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18h.01"/></svg>`;
+
+export const SOLANA_BADGE = `<span class="chain" title="Solana">SOLANA</span>`;
+
+// Brand row: icon + CALLTRACE, the SOLANA badge, and the pin button.
+export function brandHtml(pinned: boolean): string {
+  return `<div class="brand"><div class="l">${MARK}<span class="name">CALLTRACE</span></div>
+    <div class="r">${SOLANA_BADGE}<button class="pin" type="button" aria-label="${pinned ? "Unpin card" : "Pin card"}" title="${pinned ? "Unpin (Esc)" : "Pin open"}">${PIN}</button></div></div>`;
+}
+
+export function messageHtml(text: string, pinned: boolean): string {
+  return `<div class="top"><div class="glow"></div>${brandHtml(pinned)}</div><div class="msgcard"><div class="mut">${text}</div><div class="attr">${ATTRIBUTION}</div></div>`;
+}
+
+export function logoHtml(url: string | null, symbol: string): string {
+  const initial = escapeHtml((symbol.replace(/^\$/, "")[0] ?? "?").toUpperCase());
+  const fallback = `<span class="logo fallback">${initial}</span>`;
+  if (!url || !(url.startsWith("https://") || url.startsWith("data:image/"))) return fallback;
+  return `<img class="logo" src="${escapeHtml(url)}" alt="" referrerpolicy="no-referrer" data-initial="${initial}">`;
+}
+
+export const shortAddr = (a: string) => (a.length > 12 ? `${a.slice(0, 4)}…${a.slice(-4)}` : a);
+
+export function tokenHtml(p: PoolSummary, symbol: string, imageUrl: string | null): string {
+  const ch = p.change24hPct ?? null;
+  const delta = ch === null ? "" : `<div class="d ${ch >= 0 ? "up" : "down"}">${ch >= 0 ? "▲" : "▼"} ${pct(Math.abs(ch)).replace(/^\+/, "")} 24h</div>`;
+  return `<div class="tok"><div class="l">${logoHtml(imageUrl, symbol)}<div style="min-width:0">
+      <div class="sym">${symbol}</div>
+      <div class="ca" title="Click to copy the contract address">${escapeHtml(shortAddr(p.tokenAddress))}<button class="copy" type="button" aria-label="Copy contract address">${COPY}</button></div>
+    </div></div>
+    <div class="price"><div class="v">${usd(p.priceUsd)}</div>${delta}</div></div>`;
+}
+
+// Stepped bars from the price path since the tweet, with the peak tagged.
+function chartHtml(path: number[], peak: number | null): string {
+  if (path.length < 2) return "";
+  const lo = Math.min(...path);
+  const hi = Math.max(...path);
+  const span = hi - lo || hi || 1;
+  const peakIdx = path.indexOf(hi);
+  const bars = path.map((v, i) => `<span${i === peakIdx ? ' class="pk"' : ""} style="height:${Math.round(6 + ((v - lo) / span) * 50)}px"></span>`).join("");
+  const left = (((peakIdx + 0.5) / path.length) * 100).toFixed(1);
+  const tag = peak !== null ? `<div class="peak" style="left:clamp(40px,${left}%,calc(100% - 40px))">▲ Peak ${usd(peak)}</div>` : "";
+  return `<div class="chart">${tag}<div class="bars" role="img" aria-label="Price since the tweet">${bars}</div>
+    <div class="axis"><span>TWEET</span><span>NOW</span></div></div>`;
+}
+
+export function heroHtml(st: SinceTweet | null, error: string | null): string {
+  if (!st) {
+    return error ? `<div class="hero"><div class="lab mono"><span>Since this tweet</span></div><div class="na mut">Unavailable (${escapeHtml(error)})</div></div>` : "";
+  }
+  const ch = st.changePct;
+  const big = ch === null ? "n/a" : pct(ch);
+  return `<div class="hero">
+    <div class="lab mono"><span>Since this tweet · ${escapeHtml(age(st.tweetedAt))}</span><span>At tweet ${usd(st.priceAtTweet)}</span></div>
+    <div class="big">${big}</div>
+    ${chartHtml(st.path ?? [], st.peakSinceTweet)}
+  </div>`;
+}
+
+export function statsHtml(p: PoolSummary): string {
+  const cap: [string, number | null] = p.marketCapUsd ? ["Market cap", p.marketCapUsd] : ["FDV", p.fdvUsd ?? null];
+  const kv: [string, string][] = [[cap[0], usd(cap[1])], ["Liquidity", usd(p.liquidityUsd)], ["Volume 24h", usd(p.volume24hUsd ?? null)], ["Pool age", age(p.poolCreatedAt)]];
+  return `<div class="stats">${kv.map(([k, v]) => `<div><div class="k mono">${k}</div><div class="v">${v}</div></div>`).join("")}</div>`;
+}
+
+function after(mins: number | null): string {
+  if (mins === null) return "";
+  if (mins < 0) return "before pool";
+  if (mins < 60) return `${mins}m after pool`;
+  if (mins < 48 * 60) return `${Math.round(mins / 60)}h after pool`;
+  return `${Math.round(mins / 1440)}d after pool`;
+}
+
+// Time since pool launch only means something for young tokens; older ones show the tweet date.
+const YOUNG_POOL_MINS = 30 * 1440;
+function when(e: TimelineEntry): string {
+  const m = e.minutesAfterPool;
+  return m !== null && m < YOUNG_POOL_MINS ? after(m) : shortDate(e.tweetedAt);
+}
+
+function earlier(aIso: string, bIso: string): string {
+  const mins = Math.round((Date.parse(bIso) - Date.parse(aIso)) / 60000);
+  if (!(mins > 0)) return "";
+  return mins < 60 ? `${mins}m earlier` : mins < 48 * 60 ? `${Math.round(mins / 60)}h earlier` : `${Math.round(mins / 1440)}d earlier`;
+}
+
+const two = (n: number) => String(n).padStart(2, "0");
+
+// "Who called it first": the earliest credible callers (spam filtered), where this tweet sits,
+// and the raw first mention when a filtered post came before them.
+export function callersHtml(tl: Timeline | null, error: string | null, skipped: string | null): string {
+  const sec = (counts: string, inner: string) => `<div class="sec"><div class="hd mono"><span>First callers</span><span>${counts}</span></div>${inner}</div>`;
+  if (!tl) return sec("", `<div class="line mut">Unavailable (${escapeHtml(error ?? "no data")})</div>`);
+  if (tl.total === 0) return sec("", `<div class="line mut">No calls recorded yet${skipped ? ` (this tweet was not recorded: ${escapeHtml(skipped)})` : ""}</div>`);
+  // Older backends send no credible list: treat every mention as credible.
+  const credible = tl.credible ?? tl.first;
+  const credibleTotal = tl.credibleTotal ?? tl.total;
+  const thisRank = tl.credible ? tl.thisCredibleRank ?? null : tl.thisRank;
+  const counts = `<b>${credibleTotal}</b> credible${tl.total !== credibleTotal ? ` · ${tl.total} mentions` : ""}`;
+  const note = `<p class="note">From tweets Calltrace users have seen; older finds move up. Not counted: replies, 4+ cashtags, copy-paste text, low views.</p>`;
+  const notCounted = tl.thisFlags?.length ? `<div class="warn">This tweet is not counted: ${escapeHtml(tl.thisFlags.join(", "))}</div>` : "";
+  const rawFirst = tl.first[0];
+  const firstMention = rawFirst && rawFirst.flags?.length && rawFirst.tweetId !== credible[0]?.tweetId
+    ? `<div class="line"><span class="mut">First mention:</span> @${escapeHtml(rawFirst.handle)} <span class="mut">${credible[0] ? earlier(rawFirst.tweetedAt, credible[0].tweetedAt) : when(rawFirst)} (filtered: ${escapeHtml(rawFirst.flags.join(", "))})</span></div>`
+    : "";
+  if (credibleTotal === 0) return sec(counts, `<div class="line mut">No credible caller yet.</div>${firstMention}${notCounted}${note}`);
+
+  const rows = credible.slice(0, 3).map((e) => {
+    const p = e.changeSinceCallPct;
+    return `<div class="row${thisRank === e.rank ? " mine" : ""}"><span class="n">${two(e.rank)}</span>
+      <div class="who"><div class="h">@${escapeHtml(e.handle)}${e.verified ? TICK : ""}</div>
+      <div class="m">${escapeHtml(when(e))}${e.priceAtTweet !== null ? ` · at ${usd(e.priceAtTweet)}` : ""}</div></div>
+      ${p === null ? "" : `<span class="p ${p >= 0 ? "up" : "down"}">${pct(p)}</span>`}</div>`;
+  }).join("");
+
+  let me = "";
+  if (thisRank) {
+    const e = credible.find((x) => x.rank === thisRank);
+    const vs = e?.vsFirstCallPct ?? null;
+    const first = thisRank === 1;
+    const tag = first ? `<span class="tag early">First call</span>` : thisRank <= 3 ? `<span class="tag early">Early call</span>` : `<span class="tag late">Late call</span>`;
+    const sub = first
+      ? `The first credible call Calltrace has seen for this token`
+      : vs !== null ? `Price ${pct(vs)} vs first caller` : "";
+    me = `<div class="me"><div><div class="lab mono">This tweet</div>
+      <div class="num">Call #${thisRank} <span class="of">of ${credibleTotal}</span></div>${sub ? `<div class="sub">${sub}</div>` : ""}</div>${tag}</div>`;
+  }
+  return sec(counts, `${rows}${me}${firstMention}${notCounted}${note}`);
+}
+
+export function earlierHtml(): string {
+  return `<details class="earlier"><summary>Someone called this earlier? Add the tweet →</summary>
+    <form><input name="url" placeholder="https://x.com/name/status/…" autocomplete="off" aria-label="Tweet link" /><button type="submit">Add</button></form>
+    <div class="msg"></div></details>`;
+}
+
+function rel(mins: number): string {
+  const a = Math.abs(mins);
+  const span = a < 60 ? `${a}m` : a < 48 * 60 ? `${Math.round(a / 60)}h` : `${Math.round(a / 1440)}d`;
+  return mins < 0 ? `${span} before tweet` : `${span} after tweet`;
+}
+
+// Front-run check for the tweet's author. Worded as an indication, always with evidence links.
+export function frontRunHtml(fr: FrontRunCheck | null, error: string | null): string {
+  if (!fr && !error) return "";
+  const box = (inner: string) => `<div class="fr"><div class="hd mono">Front-run check</div>${inner}</div>`;
+  if (!fr) return box(`<div class="none">Unavailable (${escapeHtml(error!)})</div>`);
+  const who = `@${escapeHtml(fr.handle)}`;
+  if (fr.status === "no_known_wallet") return box(`<div class="none">No public wallet on file for <b>${who}</b>.</div>`);
+  const safeUrl = fr.sourceUrl && /^https:\/\//i.test(fr.sourceUrl) ? fr.sourceUrl : null;
+  const source = safeUrl ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener">wallet source</a>` : "";
+  if (fr.status === "no_trades") {
+    return box(`<div class="clean"><b>Clean</b><span>${who}'s listed wallet did not trade this token within 72h of this tweet.</span></div>${source ? `<div class="none">${source}</div>` : ""}`);
+  }
+  const ev = fr.evidence.slice(0, 3).map((e) =>
+    `<div><a href="https://solscan.io/tx/${encodeURIComponent(e.tx)}" target="_blank" rel="noopener">${e.side === "buy" ? "Bought" : "Sold"} ${usd(e.usd)} ↗</a> <span class="mut">${rel(e.minutesFromTweet)}</span></div>`,
+  ).join("");
+  const sentence = fr.status === "indication"
+    ? `${who}'s wallet bought ${usd(fr.boughtBeforeUsd)} before this tweet and sold ${usd(fr.soldAfterUsd)} after it.`
+    : `${who}'s wallet bought ${usd(fr.boughtBeforeUsd)} before this tweet (no sell seen yet).`;
+  return box(`<div class="frbox"><div class="t">${WARN}Front-run indication</div><p>${sentence}</p><div class="ev">${ev}</div>
+    <div class="ft">${source || "<span></span>"}<span class="mut">Indication only, not proof.</span></div></div>`);
+}
+
+export function footHtml(url: string | undefined): string {
+  return `<div class="foot">${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener">View on CoinGecko ↗</a>` : "<span></span>"}<span class="attr">${ATTRIBUTION}</span></div>`;
+}

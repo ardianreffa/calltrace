@@ -86,7 +86,7 @@ describe("content script", () => {
         priceUsd: 2.5, liquidityUsd: 3_080_000, poolCreatedAt: "2023-11-20T00:00:00Z",
         change24hPct: -19.47, volume24hUsd: 8_400_000, marketCapUsd: 109_100_000, fdvUsd: 109_200_000 },
       confidence: "high", ambiguous: false, alternatives: [], coingeckoUrl: "https://www.coingecko.com/en/coins/dogwifcoin",
-      sinceTweet: { tweetedAt: "2026-12-05T10:02:00Z", priceAtTweet: 1, candleAt: "2026-12-05T10:00:00Z", changePct: 150, peakSinceTweet: 3 },
+      sinceTweet: { tweetedAt: "2026-12-05T10:02:00Z", priceAtTweet: 1, candleAt: "2026-12-05T10:00:00Z", changePct: 150, peakSinceTweet: 3, path: [1, 1.5, 3, 2.5] },
       attribution: "Data by CoinGecko API",
     }));
     const art = document.createElement("article");
@@ -94,15 +94,18 @@ describe("content script", () => {
     document.body.append(art);
     await new Promise((r) => setTimeout(r, 50));
     const p = art.querySelector<HTMLElement>('[data-calltrace="pill"]')!;
-    expect(p.textContent).toBe("Trace");
+    expect(p.textContent).toBe("TRACE");
     p.dispatchEvent(new Event("mouseenter"));
     await new Promise((r) => setTimeout(r, 50));
     expect(send).toHaveBeenLastCalledWith({ type: "resolve", q: "$FULL", t: Date.parse("2026-12-05T10:02:00Z") / 1000 });
     const host = [...document.documentElement.children].find((e) => (e as HTMLElement).shadowRoot) as HTMLElement;
-    const text = host.shadowRoot!.querySelector(".card")!.textContent!;
-    for (const s of ["$WIF", "-19.5% 24h", "EKpQ…zcjm", "Market cap", "$109.10M", "Volume 24h", "Since this tweet", "+150%", "View on CoinGecko", "Data by CoinGecko API"]) {
+    const text = host.shadowRoot!.querySelector(".card")!.textContent!.replace(/\s+/g, " ");
+    for (const s of ["$WIF", "▼ 19.5% 24h", "EKpQ…zcjm", "Market cap", "$109.10M", "Volume 24h", "Since this tweet", "At tweet $1.00", "+150%", "▲ Peak $3.00", "View on CoinGecko", "Data by CoinGecko API"]) {
       expect(text).toContain(s);
     }
+    const c = host.shadowRoot!.querySelector(".card")!;
+    expect(c.querySelectorAll(".bars span")).toHaveLength(4);
+    expect(c.querySelectorAll(".bars span.pk")).toHaveLength(1);
   });
 
   it("explains a missing since-tweet section and falls back to an initial when there is no logo", async () => {
@@ -121,9 +124,9 @@ describe("content script", () => {
     await new Promise((r) => setTimeout(r, 50));
     const host = [...document.documentElement.children].find((e) => (e as HTMLElement).shadowRoot) as HTMLElement;
     const cardEl = host.shadowRoot!.querySelector(".card")!;
-    expect(cardEl.textContent).toContain("Since this tweet: unavailable (CoinGecko 429 on price history)");
+    expect(cardEl.querySelector(".hero")!.textContent).toContain("Unavailable (CoinGecko 429 on price history)");
     expect(cardEl.querySelector(".logo.fallback")?.textContent).toBe("W");
-    expect(cardEl.textContent).toContain("First callersUnavailable (no data)");
+    expect(cardEl.querySelector(".sec")!.textContent).toContain("Unavailable (no data)");
   });
 
   it("finds the tweet time even when the tweet is not wrapped in <article>", async () => {
@@ -168,8 +171,8 @@ describe("content script", () => {
     await new Promise((r) => setTimeout(r, 50));
     expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ type: "resolve", q: "$PEPE2", t: 1764956877, tweet: "1996999999999999999", handle: "big_kol" }));
     const host = [...document.documentElement.children].find((x) => (x as HTMLElement).shadowRoot) as HTMLElement;
-    const text = host.shadowRoot!.querySelector(".card")!.textContent!;
-    for (const s of ["First callers", "(5 credible)", "#1 @early_anon", "30m after pool", "+1900%", "This tweet: call #5 of 5, price +1800% vs first caller"]) {
+    const text = host.shadowRoot!.querySelector(".card")!.textContent!.replace(/\s+/g, " ");
+    for (const s of ["First callers", "5 credible", "01 @early_anon", "30m after pool", "+1900%", "Call #5 of 5", "Price +1800% vs first caller", "Late call"]) {
       expect(text).toContain(s);
     }
   });
@@ -197,8 +200,8 @@ describe("content script", () => {
     await new Promise((r) => setTimeout(r, 50));
     const host = [...document.documentElement.children].find((x) => (x as HTMLElement).shadowRoot) as HTMLElement;
     const c = host.shadowRoot!.querySelector(".card")!;
-    for (const s of ["Front-run check", "Front-run indication: @big_kol", "Indication only, not proof"]) expect(c.textContent).toContain(s);
-    expect(c.querySelector('.head .chain[title="Solana"]')?.textContent).toContain("Solana");
+    for (const s of ["Front-run check", "Front-run indication", "@big_kol's wallet bought $5.0K before this tweet", "Indication only, not proof"]) expect(c.textContent).toContain(s);
+    expect(c.querySelector('.brand .chain[title="Solana"]')?.textContent).toBe("SOLANA");
     const links = [...c.querySelectorAll("a")].map((a) => a.getAttribute("href"));
     expect(links).toContain("https://solscan.io/tx/TxBuy1");
     expect(links).toContain("https://solscan.io/tx/TxSell1");
@@ -231,8 +234,8 @@ describe("content script", () => {
     expect(msg.signals).toMatchObject({ reply: true, tags: 2, views: 1234 });
     expect(msg.signals.th).toMatch(/^[0-9a-f]{64}$/);
     const host = [...document.documentElement.children].find((x) => (x as HTMLElement).shadowRoot) as HTMLElement;
-    const text = host.shadowRoot!.querySelector(".card")!.textContent!;
-    for (const s of ["(1 credible · 3 mentions)", "#1 @real_one 5 Dec 2025", "First mention: @shill_bot 2h earlier", "filtered: reply, 6 cashtags", "This tweet is not counted: copy-paste text"]) {
+    const text = host.shadowRoot!.querySelector(".card")!.textContent!.replace(/\s+/g, " ");
+    for (const s of ["1 credible · 3 mentions", "01 @real_one 5 Dec 2025", "First mention: @shill_bot 2h earlier", "filtered: reply, 6 cashtags", "This tweet is not counted: copy-paste text"]) {
       expect(text).toContain(s);
     }
     expect(text).toMatch(/Pool age\s*\d\.\dy/);
@@ -287,8 +290,11 @@ describe("content script", () => {
     const c = host.shadowRoot!.querySelector<HTMLElement>(".card")!;
     expect(parseFloat(c.style.top)).toBeLessThanOrEqual(innerHeight - 8 - 200);
     expect(parseFloat(c.style.left)).toBeLessThan(innerWidth - 40);
-    expect(c.textContent).toContain("@checked ✓");
-    expect(c.textContent).not.toContain("@me ✓");
+    const rowsEls = [...c.querySelectorAll(".row")];
+    expect(rowsEls[0].textContent).toContain("@checked");
+    expect(rowsEls[0].querySelector('svg[aria-label="Verified author"]')).not.toBeNull();
+    expect(rowsEls[1].querySelector('svg[aria-label="Verified author"]')).toBeNull();
+    expect(rowsEls[1].classList.contains("mine")).toBe(true);
 
     send.mockImplementationOnce(async () => ({ ok: true, handle: "OG_caller", tweetedAt: "2026-11-01T10:00:00Z" }));
     const form = c.querySelector<HTMLFormElement>(".earlier form")!;

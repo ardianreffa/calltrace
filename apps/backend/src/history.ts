@@ -18,6 +18,15 @@ export interface SinceTweet {
   changePct: number | null;
   // Highest price seen from the tweet until now, and how far the current price sits below it.
   peakSinceTweet: number | null;
+  path: number[]; // up to 24 closes from the tweet until now, oldest first (for the card's chart)
+}
+
+// Shrinks a price series to at most n points (last close of each bucket), oldest first.
+export function samplePath(closes: number[], n = 24): number[] {
+  if (closes.length <= n) return closes;
+  const out: number[] = [];
+  for (let i = 1; i <= n; i++) out.push(closes[Math.min(closes.length - 1, Math.round((i * closes.length) / n) - 1)]);
+  return out;
 }
 
 // Finer candles for recent tweets, coarser ones for old tweets, so one request always covers it.
@@ -57,8 +66,10 @@ export async function sinceTweet(
   const span = Math.ceil((nowSec - tweetSec) / r.stepSec) + 1;
   const peakRes = await cg.poolOhlcv(pool, r.timeframe, { aggregate: r.aggregate, limit: Math.min(1000, span) });
   const peakList: Candle[] = peakRes?.data?.attributes?.ohlcv_list ?? [];
-  const highs = peakList.filter((k) => k[0] >= c[0]).map((k) => k[2]);
+  const since = peakList.filter((k) => k[0] >= c[0]).sort((a, b) => a[0] - b[0]);
+  const highs = since.map((k) => k[2]);
   const peakSinceTweet = highs.length ? Math.max(...highs) : null;
+  const path = samplePath(since.map((k) => k[4]));
 
   return {
     tweetedAt: new Date(tweetSec * 1000).toISOString(),
@@ -66,5 +77,6 @@ export async function sinceTweet(
     candleAt: new Date(c[0] * 1000).toISOString(),
     changePct: currentPrice !== null && priceAtTweet > 0 ? ((currentPrice - priceAtTweet) / priceAtTweet) * 100 : null,
     peakSinceTweet,
+    path,
   };
 }

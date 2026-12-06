@@ -39,6 +39,7 @@ export interface SinceTweet {
   candleAt: string;
   changePct: number | null;
   peakSinceTweet: number | null;
+  path?: number[]; // up to 24 closes from the tweet until now, oldest first (for the chart)
 }
 
 export interface TimelineEntry {
