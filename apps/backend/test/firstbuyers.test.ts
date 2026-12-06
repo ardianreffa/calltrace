@@ -51,3 +51,14 @@ describe("fetchFirstBuyers", () => {
     expect(calls).toHaveLength(9); // 3 pages each for 10, 2 and 1 minute
   });
 });
+
+describe("launch price", () => {
+  it("takes the price paid in the first buy", async () => {
+    const { earliestBuyers } = await import("../src/firstbuyers.js");
+    const T = "Tok1111111111111111111111111111111111111111";
+    const t = (w: string, at: string, usd: string, amt: string, price?: string) => ({ attributes: { tx_from_address: w, tx_hash: w, to_token_address: T, block_timestamp: at, volume_in_usd: usd, to_token_amount: amt, price_to_in_usd: price } });
+    const r = earliestBuyers([t("B", "2026-12-01T00:01:00Z", "10", "1000"), t("A", "2026-12-01T00:00:10Z", "4", "1000000")], T, Date.parse("2026-12-01T00:00:00Z"));
+    expect(r.launchPriceUsd).toBeCloseTo(0.000004);
+    expect(earliestBuyers([t("A", "2026-12-01T00:00:10Z", "4", "1000000", "0.000005")], T, 0).launchPriceUsd).toBe(0.000005);
+  });
+});

@@ -13,15 +13,29 @@ Built for **Long Tail: A Solana Hackathon** (CoinGecko API x Superteam). **Data 
 - **Supabase** stores calls and public KOL wallets. Run `supabase/migrations/0001_init.sql` then `0002_grants.sql`, `0003_credibility.sql`, `0004_multi_token.sql` and `0005_verified.sql` in the SQL Editor.
 - **Solana** memo transactions record calls on-chain (coming next).
 
+### Front-run check: two tiers
+
+When the tweet's author has a publicly attributed wallet on file, Calltrace reads that wallet's trades of the token from 72h before to 72h after the tweet:
+
+- **Sold into call** (red): the wallet bought before the tweet and sold within 6 hours after it, into the buyers the call brought in.
+- **Holding before tweet** (yellow): the wallet bought before the tweet and did not sell into the call (still holding, or sold only later).
+
+Every trade links to Solscan, and the wallet links to its public source. A wallet match is an indication, not proof of intent. The profile Call Log counts only "Sold into call" as ⚠ and lists holdings separately.
+
+### Up from launch
+
+Instead of a rank among the calls Calltrace has seen, the card shows an on-chain fact that works on any token: how far the price had already run from launch when the tweet went out (price at the tweet vs the price paid in the first buy after the token's first pool opened, e.g. "Up 52× from launch").
+
 ### CoinGecko endpoints used
 
 | Need | Endpoint |
 | --- | --- |
 | Ticker to pool | `/onchain/search/pools` |
 | Token pools, pool age | `/onchain/networks/solana/tokens/{address}/pools` |
-| Price at tweet time (planned) | `/onchain/networks/solana/pools/{pool}/ohlcv/{timeframe}` |
-| Wallet trades for front-run check (planned) | `/onchain/networks/solana/wallets/{address}/trades` |
-| Wallet PnL (planned) | `/onchain/wallets/{address}/pnl` |
+| Price at tweet time | `/onchain/networks/solana/pools/{pool}/ohlcv/{timeframe}` |
+| Wallet trades for the front-run check | `/onchain/networks/solana/wallets/{address}/trades` |
+| First buyers, launch price, exit liquidity | `/onchain/networks/solana/pools/{pool}/trades/range` |
+| Prices for the Call Log | `/onchain/networks/solana/pools/multi/{addresses}` |
 
 ## Run locally
 

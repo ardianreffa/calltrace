@@ -26,10 +26,16 @@ const at = (minutes: number) => new Date((T + minutes * 60) * 1000).toISOString(
 describe("analyzeTrades", () => {
   it("flags a buy before the tweet followed by a sell after it", () => {
     const r = analyzeTrades([trade("b1", at(-120), "buy", 5000), trade("s1", at(40), "sell", 14000)], TOKEN, T);
-    expect(r.status).toBe("indication");
+    expect(r.status).toBe("sold_into_call");
     expect(r.boughtBeforeUsd).toBe(5000);
     expect(r.soldAfterUsd).toBe(14000);
     expect(r.evidence[0]).toMatchObject({ tx: "s1", side: "sell", minutesFromTweet: 40 });
+  });
+
+  it("a sell only after the first hours is not sold_into_call", () => {
+    const r = analyzeTrades([trade("b1", at(-120), "buy", 5000), trade("s1", at(7 * 60), "sell", 9000)], TOKEN, T);
+    expect(r.status).toBe("bought_before");
+    expect(r.soldAfterUsd).toBe(9000);
   });
 
   it("only a buy before is reported as bought_before", () => {
@@ -59,7 +65,7 @@ describe("checkFrontRun", () => {
   it("queries wallet trades for the token in a window around the tweet", async () => {
     const { client, calls } = fakeClient({ "/onchain/networks/solana/wallets/": { data: [trade("b1", at(-60), "buy", 1000), trade("s1", at(30), "sell", 3000)] } });
     const r = await checkFrontRun(client, "kol", [{ handle: "kol", wallet: "WALLET1", sourceUrl: "https://example.com/proof" }], TOKEN, T);
-    expect(r).toMatchObject({ status: "indication", wallet: "WALLET1", sourceUrl: "https://example.com/proof" });
+    expect(r).toMatchObject({ status: "sold_into_call", wallet: "WALLET1", sourceUrl: "https://example.com/proof" });
     const u = calls[0].url;
     expect(u.pathname).toBe("/api/v3/onchain/networks/solana/wallets/WALLET1/trades");
     expect(u.searchParams.get("token")).toBe(TOKEN);
@@ -77,7 +83,7 @@ describe("GET /resolve front-run", () => {
     const store = new MemoryStore([{ handle: "Big_KOL", wallet: "WALLET1", sourceUrl: "https://example.com/proof" }]);
     const res = await createApp(() => client, store).request(`/resolve?q=${TOKEN}&tweet=${TWEET_ID}&handle=big_kol`);
     const body = await res.json();
-    expect(body.frontRun.status).toBe("indication");
+    expect(body.frontRun.status).toBe("sold_into_call");
     expect(body.frontRun.evidence.map((e: any) => e.tx)).toEqual(["s1", "b1"]);
   });
 
@@ -98,7 +104,7 @@ describe("GET /resolve front-run", () => {
     const url = `/resolve?q=${TOKEN}&tweet=${TWEET_ID}&handle=sh4vwty`;
     expect((await (await app.request(url)).json()).frontRun.status).toBe("no_known_wallet");
     wallets.push({ handle: "sh4vwty", wallet: "WALLET9", sourceUrl: "https://kolscan.io/account/WALLET9" });
-    expect((await (await app.request(url)).json()).frontRun.status).toBe("indication");
+    expect((await (await app.request(url)).json()).frontRun.status).toBe("sold_into_call");
   });
 
   it("pages through busy wallets and lists the largest trades first", async () => {
@@ -120,7 +126,7 @@ describe("GET /resolve front-run", () => {
     const client = new CoinGecko({ apiKey: "k", fetch: fetchImpl });
     const store = new MemoryStore([{ handle: "busy", wallet: "W", sourceUrl: "https://example.com" }]);
     const body = await (await createApp(() => client, store).request(`/resolve?q=${TOKEN}&tweet=${TWEET_ID}&handle=busy`)).json();
-    expect(body.frontRun.status).toBe("indication");
+    expect(body.frontRun.status).toBe("sold_into_call");
     expect(body.frontRun.evidence[0].tx).toBe("big");
     expect(body.frontRun.evidenceCount).toBe(7);
   });

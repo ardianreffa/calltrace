@@ -33,6 +33,7 @@ export interface Resolved {
   recordSkipped?: string | null;
   frontRun?: FrontRunCheck | null;
   frontRunError?: string | null;
+  fromLaunch?: FromLaunch | null;
   exitLiquidity?: ExitLiquidity | null;
   exitLiquidityError?: string | null;
   coinId?: string;
@@ -116,7 +117,7 @@ export interface TradeEvidence {
 }
 
 export interface FrontRunCheck {
-  status: "indication" | "bought_before" | "no_trades" | "no_known_wallet";
+  status: "sold_into_call" | "bought_before" | "no_trades" | "no_known_wallet";
   handle: string;
   wallet: string | null;
   sourceUrl: string | null;
@@ -162,8 +163,11 @@ export interface CallLogEntry {
   priceNow: number | null;
   changePct: number | null;
   mentions: number;
-  frontRun: "indication" | "bought_before" | "no_trades" | "no_known_wallet" | "pending" | null;
+  frontRun: "sold_into_call" | "bought_before" | "no_trades" | "no_known_wallet" | "pending" | null;
 }
-export interface CallLog { handle: string; count: number; medianPct: number | null; frontRuns: number; checked: number; hasWallet: boolean; calls: CallLogEntry[] }
+export interface CallLog { handle: string; count: number; medianPct: number | null; frontRuns: number; holdingBefore?: number; checked: number; hasWallet: boolean; calls: CallLogEntry[] }
 export interface CallLogRequest { type: "calllog"; handle: string }
 export type CallLogResult = ({ ok: true } & CallLog) | { ok: false; error: string };
+
+// How far the token had run from launch (first buy) when the tweet went out.
+export interface FromLaunch { launchPriceUsd: number; priceAtTweet: number; changePct: number }

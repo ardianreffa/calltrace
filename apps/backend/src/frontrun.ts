@@ -1,10 +1,14 @@
-// Front-run indication: did a caller's publicly linked wallet buy the token shortly before the
-// tweet and sell shortly after? This is an indication with evidence, never an accusation.
+// Front-run check: did a caller's publicly linked wallet buy the token shortly before the tweet,
+// and did it sell into the call? Two tiers, always with evidence, never an accusation:
+//   sold_into_call  bought before the tweet and sold within SOLD_INTO_CALL_SEC after it (red)
+//   bought_before   bought before the tweet, still holding or sold only later (yellow)
 
 import type { CoinGecko } from "./coingecko.js";
 
 export const BEFORE_WINDOW_SEC = 72 * 3600;
 export const AFTER_WINDOW_SEC = 72 * 3600;
+// "A few hours": a sell this soon after the call is selling into the buyers the tweet brought.
+export const SOLD_INTO_CALL_SEC = 6 * 3600;
 const WALLET_PAGES = 4;
 
 export interface KolWallet {
@@ -21,7 +25,7 @@ export interface TradeEvidence {
   minutesFromTweet: number; // negative = before the tweet
 }
 
-export type FrontRunStatus = "indication" | "bought_before" | "no_trades" | "no_known_wallet";
+export type FrontRunStatus = "sold_into_call" | "bought_before" | "no_trades" | "no_known_wallet";
 
 export interface FrontRunCheck {
   status: FrontRunStatus;
@@ -70,11 +74,11 @@ export function analyzeTrades(trades: any[], token: string, tweetSec: number): O
   const boughtBeforeUsd = sum("buy");
   const soldAfterUsd = sum("sell");
   const hasBuy = ev.some((e) => e.side === "buy");
-  const hasSell = ev.some((e) => e.side === "sell");
+  const soldIntoCall = ev.some((e) => e.side === "sell" && e.minutesFromTweet * 60 <= SOLD_INTO_CALL_SEC);
   // Largest first: those carry the totals and are the trades a reader should check.
   ev.sort((x, y) => (y.usd ?? 0) - (x.usd ?? 0) || Math.abs(x.minutesFromTweet) - Math.abs(y.minutesFromTweet));
   return {
-    status: hasBuy && hasSell ? "indication" : hasBuy ? "bought_before" : "no_trades",
+    status: hasBuy && soldIntoCall ? "sold_into_call" : hasBuy ? "bought_before" : "no_trades",
     boughtBeforeUsd,
     soldAfterUsd,
     evidence: ev.slice(0, 6),
@@ -97,7 +101,7 @@ export async function checkFrontRun(
     return { status: "no_known_wallet", handle, wallet: null, sourceUrl: null, boughtBeforeUsd: 0, soldAfterUsd: 0, evidence: [] };
   }
   // Check each known wallet (usually one); report the most serious finding.
-  const rank: Record<FrontRunStatus, number> = { indication: 3, bought_before: 2, no_trades: 1, no_known_wallet: 0 };
+  const rank: Record<FrontRunStatus, number> = { sold_into_call: 3, bought_before: 2, no_trades: 1, no_known_wallet: 0 };
   let best: FrontRunCheck | null = null;
   for (const w of wallets.slice(0, 3)) {
     // Page through the window (busy wallets have hundreds of trades); a sell on page 3 still counts.

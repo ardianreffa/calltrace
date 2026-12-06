@@ -20,12 +20,21 @@ export interface FirstBuyers {
   buyers: FirstBuyer[]; // distinct wallets, earliest first
   firstMinuteBuyers: number; // distinct wallets that bought within 60s of launch (sniper signal)
   partial: boolean; // more trades existed than we paged through
+  launchPriceUsd?: number | null; // price paid in the first buy after launch (USD per token)
 }
 
 const num = (v: unknown) => (v === null || v === undefined || v === "" ? null : Number(v));
 const iso = (ms: number) => new Date(ms).toISOString().slice(0, 16); // YYYY-MM-DDTHH:MM (UTC)
 
 // Distinct buying wallets in time order. A buy receives the token (same rule as the front-run check).
+// USD per token paid in one buy trade.
+function buyPrice(a: any): number | null {
+  const p = num(a.price_to_in_usd);
+  if (p !== null && p > 0) return p;
+  const usd = num(a.volume_in_usd), amt = num(a.to_token_amount);
+  return usd !== null && amt ? usd / amt : null;
+}
+
 export function earliestBuyers(trades: any[], token: string, launchMs: number, n = 5): Omit<FirstBuyers, "windowMinutes" | "partial"> {
   const buys = trades
     .map((t) => t.attributes ?? {})
@@ -45,7 +54,11 @@ export function earliestBuyers(trades: any[], token: string, launchMs: number, n
     });
   }
   const all = [...seen.values()];
-  return { buyers: all.slice(0, n), firstMinuteBuyers: all.filter((b) => b.secondsAfterLaunch <= 60).length };
+  return {
+    buyers: all.slice(0, n),
+    firstMinuteBuyers: all.filter((b) => b.secondsAfterLaunch <= 60).length,
+    launchPriceUsd: buys.length ? buyPrice(buys[0]) : null,
+  };
 }
 
 const MAX_PAGES = 3;

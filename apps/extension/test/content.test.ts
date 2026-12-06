@@ -198,10 +198,11 @@ describe("content script", () => {
     expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ type: "resolve", q: "$PEPE2", t: 1764956877, tweet: "1996999999999999999", handle: "big_kol" }));
     const host = [...document.documentElement.children].find((x) => (x as HTMLElement).shadowRoot) as HTMLElement;
     const text = host.shadowRoot!.querySelector(".card")!.textContent!.replace(/\s+/g, " ");
-    for (const s of ["Earliest seen", "5 credible", "01 @early_anon", "30m after pool", "+1900%", "Late · #5/5", "at $0.100"]) {
+    for (const s of ["Earliest seen", "5 credible", "01 @early_anon", "30m after pool", "+1900%", "at $0.100"]) {
       expect(text).toContain(s);
     }
-    expect(host.shadowRoot!.querySelector(".badge.late")!.getAttribute("title")).toContain("price +1800% vs the earliest call");
+    // The "Late #n/N" rank badge is gone; the launch badge needs on-chain prices (none here).
+    expect(text).not.toContain("#5/5");
   });
 
   it("shows a front-run indication with evidence links and a disclaimer", async () => {
@@ -211,7 +212,7 @@ describe("content script", () => {
       pool: { poolAddress: "P", name: "FRT / SOL", dex: null, tokenAddress: "Mint1111111111111111111111111111111111111", priceUsd: 2, liquidityUsd: 1, poolCreatedAt: null },
       confidence: "high", ambiguous: false, alternatives: [], attribution: "Data by CoinGecko API",
       frontRun: {
-        status: "indication", handle: "big_kol", wallet: "W", sourceUrl: "https://example.com/proof",
+        status: "sold_into_call", handle: "big_kol", wallet: "W", sourceUrl: "https://example.com/proof",
         boughtBeforeUsd: 5000, soldAfterUsd: 9000,
         evidence: [
           { tx: "TxBuy1", at: "2026-12-05T09:00:00Z", side: "buy", usd: 5000, minutesFromTweet: -45 },
@@ -227,7 +228,7 @@ describe("content script", () => {
     await new Promise((r) => setTimeout(r, 50));
     const host = [...document.documentElement.children].find((x) => (x as HTMLElement).shadowRoot) as HTMLElement;
     const c = host.shadowRoot!.querySelector(".card")!;
-    for (const s of ["Front-run indication", "@big_kol's wallet bought $5.0K before this tweet", "Indication only, not proof"]) expect(c.textContent).toContain(s);
+    for (const s of ["Sold into the call", "⚠ Sold into call", "@big_kol's wallet bought $5.0K before this tweet", "Indication only, not proof"]) expect(c.textContent).toContain(s);
     expect(c.querySelector('.brand .chain[title="Solana"]')?.textContent).toBe("SOLANA");
     const links = [...c.querySelectorAll("a")].map((a) => a.getAttribute("href"));
     expect(links).toContain("https://solscan.io/tx/TxBuy1");
@@ -363,13 +364,13 @@ describe("content script", () => {
     document.body.append(col);
     await new Promise((r) => setTimeout(r, 80));
     const chip = col.querySelector<HTMLElement>('[data-calltrace="calllog"]')!;
-    expect(chip.textContent).toContain("CALL LOG·2 Solana calls · median −71.0%·⚠ 1 front-run");
+    expect(chip.textContent).toContain("CALL LOG·2 Solana calls · median −71.0%·⚠ 1 sold into call");
     chip.click();
     await new Promise((r) => setTimeout(r, 50));
     const host = [...document.documentElement.children].find((e) => (e as HTMLElement).shadowRoot) as HTMLElement;
     const text = host.shadowRoot!.querySelector(".card")!.textContent!.replace(/\s+/g, " ");
     expect(text).toContain("Call log · @kol");
-    expect(text).toContain("TIGRINO ↗⚠ bought before");
+    expect(text).toContain("TIGRINO ↗holding before");
     expect(text).toContain("3 tweets");
     expect(text).toContain("9Hy6…pump");
     expect(host.shadowRoot!.querySelector('.row.cl a')!.getAttribute("href")).toBe("https://x.com/kol/status/2101171734749839495");

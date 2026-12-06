@@ -40,7 +40,7 @@ if (DEMO_VIDEO) {
 // Real cases: rotate through live front-run indications from the backend (GET /cases, public
 // data only, cached at the CDN). Falls back to the verified TIGRINO case if the API is down.
 const API = "https://calltrace-nine.vercel.app";
-const FALLBACK = [{ handle: "imsheepsol", symbol: "TIGRINO", boughtBeforeUsd: 13800, changePct: -99.5, tweetId: null, evidenceTx: null }];
+const FALLBACK = [{ handle: "imsheepsol", symbol: "TIGRINO", status: "bought_before", boughtBeforeUsd: 13800, soldAfterUsd: 0, changePct: -99.5, tweetId: null, evidenceTx: null }];
 const ROTATE_MS = 7000;
 const $ = (id) => document.getElementById(id);
 const HANDLE_RE = /^[A-Za-z0-9_]{1,15}$/, TWEET_RE = /^\d{5,25}$/, TX_RE = /^[1-9A-HJ-NP-Za-km-z]{60,100}$/;
@@ -82,9 +82,23 @@ function render(c, i, n) {
   $("hc-logo").textContent = sym[0] || "?";
   $("hc-meta").textContent = `CALLED BY @${c.handle.toUpperCase()}`;
   setChange($("hc-change"), c.changePct);
+  // Two tiers: sold within hours after the tweet (red) or holding before it (yellow).
+  const sold = c.status === "sold_into_call";
+  const label = sold ? "SOLD INTO CALL" : "HOLDING BEFORE TWEET";
+  $("case-status").textContent = label;
+  $("case-status").classList.toggle("sold", sold);
+  $("hc-fr-head").textContent = sold ? "▲ SOLD INTO CALL" : label;
+  $("hc-frbox").classList.toggle("sold", sold);
   const strong = document.createElement("strong");
   strong.textContent = `$${bought.n.toFixed(1)}${bought.s}`;
-  $("hc-fr").replaceChildren(`@${c.handle}'s listed wallet bought `, strong, " before this tweet.");
+  if (sold && c.soldAfterUsd > 0) {
+    const s2 = document.createElement("strong");
+    const so = usdShort(c.soldAfterUsd);
+    s2.textContent = `$${so.n.toFixed(1)}${so.s}`;
+    $("hc-fr").replaceChildren(`@${c.handle}'s listed wallet bought `, strong, " before this tweet and sold ", s2, " within hours after.");
+  } else {
+    $("hc-fr").replaceChildren(`@${c.handle}'s listed wallet bought `, strong, c.soldAfterUsd > 0 ? " before this tweet, then sold only later." : " before this tweet and has not sold.");
+  }
 }
 
 async function startCases() {

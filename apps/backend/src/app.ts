@@ -24,7 +24,7 @@ const CASES_BUDGET_MS = Number(process.env.CASES_BUDGET_MS ?? 20_000);
 interface RealCase {
   handle: string; tokenAddress: string; poolAddress: string | null; symbol: string | null;
   tweetId: string; tweetedAt: string; priceAtTweet: number | null; changePct: number | null;
-  status: "indication" | "bought_before"; boughtBeforeUsd: number; soldAfterUsd: number;
+  status: "sold_into_call" | "bought_before"; boughtBeforeUsd: number; soldAfterUsd: number;
   evidenceTx: string | null; sourceUrl: string | null;
 }
 // A cashtag ($WIF) or a Solana address.
@@ -300,6 +300,13 @@ export function createApp(
       console.error("[calltrace] first buyers failed:", firstBuyersError);
     }
 
+    // How far the token had already run from launch when this tweet went out (on-chain fact,
+    // works on any token): price at the tweet vs the price paid in the first buy after launch.
+    const launchPriceUsd = firstBuyers?.launchPriceUsd ?? null;
+    const fromLaunch = since && launchPriceUsd && launchPriceUsd > 0 && since.priceAtTweet > 0
+      ? { launchPriceUsd, priceAtTweet: since.priceAtTweet, changePct: ((since.priceAtTweet - launchPriceUsd) / launchPriceUsd) * 100 }
+      : null;
+
     let exitLiquidity: ExitLiquidity | null = null;
     let exitLiquidityError: string | null = null;
     if (exitR.status === "fulfilled") exitLiquidity = exitR.value;
@@ -313,7 +320,7 @@ export function createApp(
 
     // Why a call was not recorded, so the card can say so instead of hiding the section.
     const recordSkipped = validTweet ? null : tweetId || handle ? "invalid tweet id or handle" : "no tweet link sent";
-    return c.json({ ...result, ambiguous, sinceTweet: since, sinceTweetError, imageUrl, safety, launchedAt, firstBuyers, firstBuyersError, coingeckoUrl, timeline, timelineError, recordSkipped, frontRun, frontRunError, exitLiquidity, exitLiquidityError, attribution: ATTRIBUTION });
+    return c.json({ ...result, ambiguous, sinceTweet: since, sinceTweetError, imageUrl, safety, launchedAt, firstBuyers, firstBuyersError, coingeckoUrl, timeline, timelineError, recordSkipped, frontRun, frontRunError, fromLaunch, exitLiquidity, exitLiquidityError, attribution: ATTRIBUTION });
   });
 
   // GET /calllog?handle=imsheepsol  The Solana calls this handle made that Calltrace has seen,
@@ -402,7 +409,7 @@ export function createApp(
             const t = Math.floor(Date.parse(first.tweetedAt) / 1000);
             const key = `fr:${wallets.map((w) => w.wallet).sort().join(",")}:${first.tokenAddress}:${first.tweetId}`;
             const fr = await withTimeout(frontRunCache.wrap(key, () => checkFrontRun(cg(), handle, wallets, first.tokenAddress, t)), Math.min(left, PART_MS.frontRun), "front-run check").catch(() => null);
-            if (!fr || (fr.status !== "indication" && fr.status !== "bought_before") || fr.boughtBeforeUsd <= 0) continue;
+            if (!fr || (fr.status !== "sold_into_call" && fr.status !== "bought_before") || fr.boughtBeforeUsd <= 0) continue;
             found.push({
               handle, tokenAddress: first.tokenAddress, poolAddress: first.poolAddress, symbol: null, tweetId: first.tweetId, tweetedAt: first.tweetedAt,
               priceAtTweet: first.priceAtTweet, changePct: null, status: fr.status, boughtBeforeUsd: fr.boughtBeforeUsd, soldAfterUsd: fr.soldAfterUsd,
@@ -432,7 +439,8 @@ export function createApp(
       }
       const cases = found
         .filter((f) => f.symbol && !isMajor(f.symbol))
-        .sort((a, b) => b.boughtBeforeUsd - a.boughtBeforeUsd)
+        // Sold-into-call cases first, then the largest buys before the tweet.
+        .sort((a, b) => Number(b.status === "sold_into_call") - Number(a.status === "sold_into_call") || b.boughtBeforeUsd - a.boughtBeforeUsd)
         .slice(0, 12);
       return { cases, updatedAt: new Date().toISOString() };
     });

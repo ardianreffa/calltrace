@@ -92,7 +92,7 @@ async function scan() {
       if (!t) continue;
       try {
         const r = await checkFrontRun(cg, kol.handle, [kol], c.token_address, t);
-        if (r.status === "indication" || r.status === "bought_before") {
+        if (r.status === "sold_into_call" || r.status === "bought_before") {
           found++;
           console.log(`   ⚠ ${r.status.toUpperCase()} on https://x.com/${kol.handle}/status/${c.tweet_id} (token ${c.token_address})`);
           console.log(`     bought before ${usd(r.boughtBeforeUsd)}, sold after ${usd(r.soldAfterUsd)}`);

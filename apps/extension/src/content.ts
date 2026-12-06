@@ -257,7 +257,7 @@ async function showCard(q: string, anchor: Element, refresh = false, flash = "")
     <div class="top"><div class="glow"></div>${brandHtml(pinned)}${tokenHtml(p, symbol, res.imageUrl ?? null)}
       ${res.ambiguous ? `<div class="amb">Unverified match. Other tokens use this ticker: ${res.alternatives.map((a) => escapeHtml(a.name)).join(", ") || "none listed"}</div>` : ""}
     </div>
-    ${heroHtml(st, res.sinceTweetError ?? (t === undefined ? "tweet time not found on the page" : null), badgesHtml(tl, res.frontRun ?? null, res.frontRunError ?? null))}
+    ${heroHtml(st, res.sinceTweetError ?? (t === undefined ? "tweet time not found on the page" : null), badgesHtml(tl, res.frontRun ?? null, res.frontRunError ?? null, res.fromLaunch ?? null))}
     ${statsHtml(p)}
     ${firstCallerHtml(tl, res.launchedAt ?? p.poolCreatedAt, res.frontRun ?? null)}
     ${detailsToggleHtml(detailsOpen)}

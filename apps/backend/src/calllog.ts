@@ -23,7 +23,8 @@ export interface CallLog {
   handle: string;
   count: number;
   medianPct: number | null;
-  frontRuns: number; // indication or bought_before
+  frontRuns: number; // sold_into_call (bought before the tweet, sold within hours after)
+  holdingBefore: number; // bought_before (bought before the tweet, not sold into the call)
   checked: number; // calls with a finished front-run check
   hasWallet: boolean;
   calls: CallLogEntry[];
@@ -58,7 +59,8 @@ export function summarize(handle: string, entries: CallLogEntry[], hasWallet: bo
     handle,
     count: entries.length,
     medianPct: median(entries.map((e) => e.changePct).filter((x): x is number => x !== null && Number.isFinite(x))),
-    frontRuns: done.filter((e) => e.frontRun === "indication" || e.frontRun === "bought_before").length,
+    frontRuns: done.filter((e) => e.frontRun === "sold_into_call").length,
+    holdingBefore: done.filter((e) => e.frontRun === "bought_before").length,
     checked: done.length,
     hasWallet,
     calls: entries,

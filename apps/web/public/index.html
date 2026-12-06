@@ -78,9 +78,9 @@
               <i style="--h:62"></i><i style="--h:88"></i><i style="--h:100" class="peak"></i><i style="--h:71"></i><i style="--h:52"></i><i style="--h:40"></i><i style="--h:31"></i><i style="--h:22"></i><i style="--h:16"></i><i style="--h:12"></i><i style="--h:9"></i><i style="--h:7"></i><i style="--h:5"></i><i style="--h:4"></i><i style="--h:3"></i><i style="--h:3"></i><i style="--h:2"></i><i style="--h:2"></i><i style="--h:2"></i><i style="--h:1"></i>
             </div>
             <div class="mono axis"><span>TWEET</span><span>NOW</span></div>
-            <div class="ct-fr">
-              <div class="mono fr-head">▲ FRONT-RUN INDICATION</div>
-              <p id="hc-fr">@imsheepsol's listed wallet bought <strong>$13.8K</strong> before this tweet.</p>
+            <div class="ct-fr" id="hc-frbox">
+              <div class="mono fr-head" id="hc-fr-head">HOLDING BEFORE TWEET</div>
+              <p id="hc-fr">@imsheepsol's listed wallet bought <strong>$13.8K</strong> before this tweet and has not sold.</p>
               <p class="mono fr-note">SOLSCAN EVIDENCE ↗ · INDICATION ONLY, NOT PROOF</p>
             </div>
             <div class="ct-foot mono"><span class="green">VIEW ON COINGECKO ↗</span><span>DATA BY COINGECKO API</span></div>
@@ -112,8 +112,8 @@
           </article>
           <article class="tile reveal">
             <span class="mono num">02</span>
-            <h3>Front-run indication</h3>
-            <p>Did the caller's public wallet buy within 72h before the tweet? Each hit links to Solscan. Indication only, not proof.</p>
+            <h3>Sold into the call?</h3>
+            <p>Did the caller's public wallet buy before the tweet? Red "Sold into call" if it sold within hours after, yellow "Holding before tweet" if it did not. Each trade links to Solscan. Indication only, not proof.</p>
           </article>
           <article class="tile reveal">
             <span class="mono num">03</span>
@@ -157,7 +157,7 @@
             <div class="tw-head"><span class="avatar"></span><div><strong>Example caller</strong><span class="muted"> @caller · 2h</span></div></div>
             <p>Everyone faded <span class="cash">$EXAMPLE</span> <span class="pill"><span class="mark xs" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.2" fill="none" stroke="#050605" stroke-width="1.6"/><circle cx="8" cy="8" r="2" fill="#050605"/></svg></span><span class="mono">TRACE · <span class="down">−62.0%</span> · 87% at loss</span></span> and I kept adding to my bag.</p>
           </div>
-          <div class="chip-log mono"><span class="mark xs" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.2" fill="none" stroke="#050605" stroke-width="1.6"/><circle cx="8" cy="8" r="2" fill="#050605"/></svg></span>CALL LOG · 5 Solana calls · median −71.2% · <span class="down">▲ 2 front-runs</span></div>
+          <div class="chip-log mono"><span class="mark xs" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.2" fill="none" stroke="#050605" stroke-width="1.6"/><circle cx="8" cy="8" r="2" fill="#050605"/></svg></span>CALL LOG · 5 Solana calls · median −71.2% · <span class="down">▲ 1 sold into call</span></div>
           <p class="mono caption">[ SAMPLE DATA ]</p>
         </div>
       </div>
@@ -177,6 +177,7 @@
         </div>
         <div class="case-body" id="case-body" aria-live="polite">
           <h2><span id="case-handle">@imsheepsol</span> · <span id="case-symbol">$TIGRINO</span></h2>
+          <p class="mono case-status" id="case-status">HOLDING BEFORE TWEET</p>
           <div class="stats">
             <div class="stat reveal">
               <div class="stat-num" id="case-bought" data-count="13.8" data-prefix="$" data-suffix="K">$13.8K</div>
@@ -190,7 +191,7 @@
           <p class="mono case-links" id="case-links"></p>
         </div>
         <div class="case-progress" id="case-progress" hidden><i></i></div>
-        <p class="case-note">Calltrace flags these as front-run indications and links the on-chain buys on Solscan, so you can check them yourself. A wallet match is an indication, not proof of intent.</p>
+        <p class="case-note">Two tiers: "Sold into call" (bought before the tweet, sold within hours after) and "Holding before tweet" (bought before, did not sell into the call). Every trade links to Solscan, so you can check it yourself. A wallet match is an indication, not proof of intent.</p>
       </div>
     </section>
 

@@ -2,7 +2,7 @@
 // white light grotesk type, small mono labels. Pure render helpers; behaviour lives in content.ts.
 
 import { age, shortDate, usd } from "./format";
-import type { CallLog, ExitLiquidity, FrontRunCheck, PoolSummary, SinceTweet, Timeline, TimelineEntry, TokenSafety, FirstBuyers } from "./types";
+import type { CallLog, ExitLiquidity, FromLaunch, FrontRunCheck, PoolSummary, SinceTweet, Timeline, TimelineEntry, TokenSafety, FirstBuyers } from "./types";
 
 export const ATTRIBUTION = "Data by CoinGecko API";
 
@@ -170,6 +170,9 @@ export const CARD_CSS = `
   .row.fb .p a{font-size:12.5px}
   .tok .l{flex:1;min-width:0} .chg{display:flex;gap:10px;justify-content:flex-end;margin-top:6px;font:500 9.5px ${MONO};letter-spacing:.04em;white-space:nowrap} .chg i{font-style:normal;color:rgba(255,255,255,.5)} .sym.long{font-size:17px} .sym.xlong{font-size:14px;letter-spacing:-.02em}
   .story{margin-top:8px;font-size:12px;color:rgba(255,255,255,.75)} .story b{font-weight:500}
+  .badge.hold{background:rgba(245,184,61,.14);border-color:#F5B83D;color:#F5B83D}
+  .fc.frh .hd span:first-child{color:#F5B83D} .fc.frh .line{margin-top:6px;font-size:12.5px} .fc.frh b{font-weight:500;color:#fff}
+  .frbox.red{border-color:rgba(255,138,117,.45);background:rgba(255,138,117,.08)} .frbox.red .t{color:#FF8A75}
   .fc.frs .hd span:first-child{color:#FF8A75} .fc.frs .line{margin-top:6px;font-size:12.5px} .fc.frs b{font-weight:500;color:#fff}
   .ca{white-space:nowrap} .price .d{gap:5px;font-size:9px;white-space:nowrap} .price .d span{white-space:nowrap}
 `;
@@ -268,23 +271,27 @@ export function heroHtml(st: SinceTweet | null, error: string | null, badges = "
 }
 
 // Small status badges beside the big number: where this tweet sits among callers, and the
-// front-run status. The details live further down (callers) or in the amber box (indication).
-export function badgesHtml(tl: Timeline | null, fr: FrontRunCheck | null, _frError: string | null): string {
+// front-run tier. The details live further down in Details.
+// "+480%" under 10x, "52×" above: how much the token had already run.
+export function runText(pctUp: number): string {
+  return pctUp >= 900 ? `${Math.round(pctUp / 100 + 1).toLocaleString("en-US")}×` : pct(pctUp);
+}
+
+export const isSoldIntoCall = (fr: FrontRunCheck | null) => fr?.status === "sold_into_call";
+export const isHoldingBefore = (fr: FrontRunCheck | null) => fr?.status === "bought_before";
+
+export function badgesHtml(_tl: Timeline | null, fr: FrontRunCheck | null, _frError: string | null, fromLaunch: FromLaunch | null = null): string {
   const out: string[] = [];
-  const credibleTotal = tl ? tl.credibleTotal ?? tl.total : 0;
-  const rank = tl ? (tl.credible ? tl.thisCredibleRank ?? null : tl.thisRank) : null;
-  if (tl && rank) {
-    const e = (tl.credible ?? tl.first).find((x) => x.rank === rank);
-    const vs = e?.vsFirstCallPct ?? null;
-    const [cls, word] = rank === 1 ? ["early", "First"] : rank <= 3 ? ["early", "Early"] : rank <= Math.ceil(credibleTotal / 2) ? ["mid", "Mid"] : ["late", "Late"];
-    const title = `This tweet is call #${rank} of ${credibleTotal} credible calls${vs !== null ? `; price ${pct(vs)} vs the earliest call` : ""}`;
-    out.push(`<span class="badge ${cls}" title="${escapeHtml(title)}">${word} · #${rank}/${credibleTotal}</span>`);
-  } else if (tl?.thisFlags?.length) {
-    out.push(`<span class="badge" title="${escapeHtml(tl.thisFlags.join(", "))}">Not counted</span>`);
+  // On-chain fact for any token: how far it had run from launch before this tweet.
+  if (fromLaunch && Number.isFinite(fromLaunch.changePct)) {
+    const c = fromLaunch.changePct;
+    const cls = c <= 100 ? "early" : c <= 1000 ? "mid" : "late";
+    const word = c >= 0 ? `Up ${runText(c)}` : `Down ${pct(c)}`;
+    const title = `Price at this tweet ${usd(fromLaunch.priceAtTweet)} vs the first buy after launch ${usd(fromLaunch.launchPriceUsd)} (on-chain)`;
+    out.push(`<span class="badge ${cls}" title="${escapeHtml(title)}">${word} from launch</span>`);
   }
-  if (fr && (fr.status === "indication" || fr.status === "bought_before")) {
-    out.push(`<span class="badge danger" title="Details below: wallet trades around this tweet">⚠ Front-run</span>`);
-  }
+  if (isSoldIntoCall(fr)) out.push(`<span class="badge danger" title="Details below: wallet trades around this tweet">⚠ Sold into call</span>`);
+  else if (isHoldingBefore(fr)) out.push(`<span class="badge hold" title="Details below: the caller's wallet bought before this tweet">Holding before tweet</span>`);
   return out.join("");
 }
 
@@ -315,10 +322,13 @@ function compact(n: number): string {
 // credible calls in the last 24h and the most viewed one; the all-time earliest stays in Details.
 const YOUNG_FIRST_VIEW_MS = 7 * 86_400_000;
 export function firstCallerHtml(tl: Timeline | null, poolCreatedAt: string | null, fr: FrontRunCheck | null = null): string {
-  if (fr && (fr.status === "indication" || fr.status === "bought_before")) {
-    const sold = fr.status === "indication" ? `, sold ${usd(fr.soldAfterUsd)} after` : "";
-    return `<div class="fc frs"><div class="hd mono"><span>⚠ Front-run indication</span><span>details below</span></div>
-      <div class="line">@${escapeHtml(fr.handle)}'s wallet bought <b>${usd(fr.boughtBeforeUsd)}</b> before this tweet${sold}.</div></div>`;
+  if (fr && isSoldIntoCall(fr)) {
+    return `<div class="fc frs"><div class="hd mono"><span>⚠ Sold into call</span><span>details below</span></div>
+      <div class="line">@${escapeHtml(fr.handle)}'s wallet bought <b>${usd(fr.boughtBeforeUsd)}</b> before this tweet and sold <b>${usd(fr.soldAfterUsd)}</b> after it.</div></div>`;
+  }
+  if (fr && isHoldingBefore(fr)) {
+    return `<div class="fc frh"><div class="hd mono"><span>Holding before tweet</span><span>details below</span></div>
+      <div class="line">@${escapeHtml(fr.handle)}'s wallet bought <b>${usd(fr.boughtBeforeUsd)}</b> before this tweet${fr.soldAfterUsd > 0 ? ` and sold ${usd(fr.soldAfterUsd)} later` : ", no sell into the call"}.</div></div>`;
   }
   if (!tl) return "";
   const young = !poolCreatedAt || Date.now() - Date.parse(poolCreatedAt) < YOUNG_FIRST_VIEW_MS;
@@ -380,7 +390,7 @@ export function signedUsd(n: number): string {
 export function exitLiquidityHtml(ex: ExitLiquidity | null, error: string | null, fr: FrontRunCheck | null): string {
   const win = ex ? (ex.windowHours >= 24 ? "first 24h" : `first ${ex.windowHours}h`) : "";
   const hd = `<div class="hd mono"><span>Exit liquidity</span><span>${win ? `${win} after tweet` : ""}</span></div>`;
-  const flagged = fr && (fr.status === "indication" || fr.status === "bought_before") && typeof fr.pnlUsd === "number";
+  const flagged = fr && (isSoldIntoCall(fr) || isHoldingBefore(fr)) && typeof fr.pnlUsd === "number";
   const kol = flagged
     ? `<div class="line">@${escapeHtml(fr!.handle)}'s wallet (bought before): PnL ≈ <b class="${fr!.pnlUsd! >= 0 ? "up" : "down"}">${signedUsd(fr!.pnlUsd!)}</b></div>`
     : "";
@@ -505,7 +515,7 @@ function rel(mins: number): string {
 // Front-run check for the tweet's author. Worded as an indication, always with evidence links.
 export function frontRunHtml(fr: FrontRunCheck | null): string {
   if (!fr) return "";
-  if (fr.status !== "indication" && fr.status !== "bought_before") {
+  if (!isSoldIntoCall(fr) && !isHoldingBefore(fr)) {
     const msg = fr.status === "no_trades" ? `clean. @${escapeHtml(fr.handle)}'s listed wallet did not trade this token within 72h.` : `no public wallet on file for @${escapeHtml(fr.handle)}.`;
     return `<div class="sec"><div class="line mut">Front-run check: ${msg}</div></div>`;
   }
@@ -516,10 +526,14 @@ export function frontRunHtml(fr: FrontRunCheck | null): string {
     `<span><a href="https://solscan.io/tx/${encodeURIComponent(e.tx)}" target="_blank" rel="noopener">${e.side === "buy" ? "Bought" : "Sold"} ${usd(e.usd)} ↗</a> <span class="mut">${rel(e.minutesFromTweet)}</span></span>`,
   ).join(" · ");
   const more = (fr.evidenceCount ?? 0) > 3 ? ` <span class="mut">+${(fr.evidenceCount ?? 0) - 3} more trades</span>` : "";
-  const sentence = fr.status === "indication"
-    ? `${who}'s wallet bought ${usd(fr.boughtBeforeUsd)} before this tweet and sold ${usd(fr.soldAfterUsd)} after it.`
-    : `${who}'s wallet bought ${usd(fr.boughtBeforeUsd)} before this tweet (no sell seen within 72h${fr.partial ? "; very active wallet, not every trade was checked" : ""}).`;
-  return `<div class="fr"><div class="frbox"><div class="t">${WARN}Front-run indication</div><p>${sentence}</p><div class="ev">${ev}${more}</div>
+  const sold = isSoldIntoCall(fr);
+  const partial = fr.partial ? "; very active wallet, not every trade was checked" : "";
+  const sentence = sold
+    ? `${who}'s wallet bought ${usd(fr.boughtBeforeUsd)} before this tweet and sold ${usd(fr.soldAfterUsd)} within hours after it.`
+    : fr.soldAfterUsd > 0
+      ? `${who}'s wallet bought ${usd(fr.boughtBeforeUsd)} before this tweet. No sell in the first 6h; sold ${usd(fr.soldAfterUsd)} later, within 72h${partial}.`
+      : `${who}'s wallet bought ${usd(fr.boughtBeforeUsd)} before this tweet and has not sold (no sell seen within 72h${partial}).`;
+  return `<div class="fr"><div class="frbox${sold ? " red" : ""}"><div class="t">${WARN}${sold ? "Sold into the call" : "Holding before the tweet"}</div><p>${sentence}</p><div class="ev">${ev}${more}</div>
     <div class="ft">${source || "<span></span>"}<span class="mut">Indication only, not proof.</span></div></div></div>`;
 }
 
@@ -527,10 +541,10 @@ export function frontRunHtml(fr: FrontRunCheck | null): string {
 export function callLogChipText(log: CallLog): { main: string; warn: string } {
   const parts = [`${log.count} Solana call${log.count === 1 ? "" : "s"}`];
   if (log.medianPct !== null) parts.push(`median ${pct(log.medianPct)}`);
-  return { main: parts.join(" · "), warn: log.frontRuns > 0 ? `⚠ ${log.frontRuns} front-run${log.frontRuns === 1 ? "" : "s"}` : "" };
+  return { main: parts.join(" · "), warn: log.frontRuns > 0 ? `⚠ ${log.frontRuns} sold into call` : "" };
 }
 
-const FR_LABEL: Record<string, string> = { indication: "⚠ front-run", bought_before: "⚠ bought before" };
+const FR_LABEL: Record<string, [string, string]> = { sold_into_call: ["danger", "⚠ sold into call"], bought_before: ["hold", "holding before"] };
 
 // The list behind the chip: newest calls first, each linked to its tweet.
 export function callLogHtml(log: CallLog, pinned: boolean): string {
@@ -538,7 +552,7 @@ export function callLogHtml(log: CallLog, pinned: boolean): string {
   const rows = log.calls.map((e) => {
     const sym = e.symbol ? escapeHtml(e.symbol) : escapeHtml(`${e.tokenAddress.slice(0, 4)}…${e.tokenAddress.slice(-4)}`);
     const tweet = /^\d{15,20}$/.test(e.tweetId) ? `https://x.com/${encodeURIComponent(log.handle)}/status/${e.tweetId}` : null;
-    const fr = e.frontRun && FR_LABEL[e.frontRun] ? `<span class="badge danger">${FR_LABEL[e.frontRun]}</span>` : "";
+    const fr = e.frontRun && FR_LABEL[e.frontRun] ? `<span class="badge ${FR_LABEL[e.frontRun][0]}">${FR_LABEL[e.frontRun][1]}</span>` : "";
     const chg = e.changePct === null ? `<span class="mut">n/a</span>` : `<span class="${e.changePct >= 0 ? "up" : "down"}">${pct(e.changePct)}</span>`;
     const more = e.mentions > 1 ? ` · ${e.mentions} tweets` : "";
     const name = tweet ? `<a href="${tweet}" target="_blank" rel="noopener" title="Open the call tweet">${sym} ↗</a>` : sym;
@@ -547,7 +561,7 @@ export function callLogHtml(log: CallLog, pinned: boolean): string {
   const chip = callLogChipText(log);
   const checked = log.hasWallet ? `Front-run checked on ${log.checked} of ${log.count} calls (public wallet on file). Indication only, not proof.` : `No public wallet on file for @${h}: no front-run check.`;
   return `<div class="top"><div class="glow"></div>${brandHtml(pinned)}
-      <div class="cltitle"><div class="t">Call log · @${h}</div><div class="mono mut s">${escapeHtml(chip.main)}${chip.warn ? ` · <span class="down">${escapeHtml(chip.warn)}</span>` : ""}</div></div></div>
+      <div class="cltitle"><div class="t">Call log · @${h}</div><div class="mono mut s">${escapeHtml(chip.main)}${chip.warn ? ` · <span class="down">${escapeHtml(chip.warn)}</span>` : ""}${log.holdingBefore ? ` · <span class="amber">${log.holdingBefore} holding before</span>` : ""}</div></div></div>
     <div class="sec scroll"><div class="hd mono"><span>Calls seen by Calltrace</span><span>since call</span></div>${rows}<div class="line mut sm">${checked}</div></div>
     ${footHtml(undefined)}`;
 }

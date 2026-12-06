@@ -14,13 +14,18 @@ const tl = (extra: Partial<Timeline> = {}): Timeline => ({
 } as Timeline);
 
 describe("card helpers", () => {
-  it("short call badge coloured by status, front-run badge only when flagged", () => {
-    expect(badgesHtml(tl(), { status: "no_wallet", handle: "x" } as any, null)).toContain("Late · #30/33");
-    expect(badgesHtml(tl(), { status: "no_wallet", handle: "x" } as any, null)).not.toContain("Front-run");
-    expect(badgesHtml(tl(), { status: "no_trades", handle: "x" } as any, null)).not.toContain("Front-run");
-    expect(badgesHtml(tl(), { status: "indication", handle: "x" } as any, null)).toContain('badge danger');
-    expect(badgesHtml(tl({ thisCredibleRank: 10 }), null, null)).toContain('class="badge mid"');
-    expect(badgesHtml(tl({ thisCredibleRank: 2 }), null, null)).toContain("Early · #2/33");
+  it("launch badge from on-chain prices, tiered front-run badges", () => {
+    const fl = (c: number) => ({ launchPriceUsd: 0.000004, priceAtTweet: 0.000004 * (1 + c / 100), changePct: c });
+    expect(badgesHtml(tl(), null, null)).toBe("");
+    expect(badgesHtml(tl(), null, null, fl(80))).toContain('class="badge early"');
+    expect(badgesHtml(tl(), null, null, fl(80))).toContain("Up +80.0% from launch");
+    expect(badgesHtml(tl(), null, null, fl(480))).toContain('class="badge mid"');
+    expect(badgesHtml(tl(), null, null, fl(5100))).toContain("Up 52× from launch");
+    expect(badgesHtml(tl(), null, null, fl(5100))).toContain('class="badge late"');
+    expect(badgesHtml(tl(), { status: "no_trades", handle: "x" } as any, null)).toBe("");
+    expect(badgesHtml(tl(), { status: "sold_into_call", handle: "x" } as any, null)).toContain("⚠ Sold into call");
+    expect(badgesHtml(tl(), { status: "bought_before", handle: "x" } as any, null)).toContain('badge hold');
+    expect(badgesHtml(tl(), { status: "bought_before", handle: "x" } as any, null)).not.toContain("danger");
   });
 
   it("old tokens show callers of the last 24h with a link to the tweet", () => {

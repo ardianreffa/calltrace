@@ -23,8 +23,8 @@ describe("call log helpers", () => {
     expect(median([1, 2, 3, 4])).toBe(2.5);
     expect(median([])).toBeNull();
     const e: any = (fr: any, pct: number | null) => ({ frontRun: fr, changePct: pct });
-    const s = summarize("kol", [e("indication", -90), e("no_trades", -50), e("pending", 10), e(null, null)], true);
-    expect(s).toMatchObject({ count: 4, medianPct: -50, frontRuns: 1, checked: 2 });
+    const s = summarize("kol", [e("sold_into_call", -90), e("bought_before", -95), e("no_trades", -50), e("pending", 10), e(null, null)], true);
+    expect(s).toMatchObject({ count: 5, medianPct: -70, frontRuns: 1, holdingBefore: 1, checked: 3 });
   });
 });
 
