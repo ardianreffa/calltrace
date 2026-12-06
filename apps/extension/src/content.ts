@@ -530,8 +530,16 @@ function scanTweetText(textEl: HTMLElement) {
     const tag = extractCashtags(text)[0];
     if (tag) { target.after(pill(`$${tag}`)); stats.cashtagPills++; }
   });
+  // One pill per token per tweet: when the tweet has a cashtag pill, that pill already uses the
+  // tweet's CA (backend "ca" hint), so no second pill for the address.
+  const hasCashtagPill = !!textEl.querySelector('[data-calltrace="pill"]:not([data-kind="ca"])');
+  const caPill = textEl.querySelector<HTMLElement>('[data-calltrace="pill"][data-kind="ca"]');
+  if (hasCashtagPill) {
+    if (caPill) caPill.parentNode?.removeChild(caPill);
+    return;
+  }
   // Contract addresses are plain text: one pill at the end of the tweet text.
-  if (!textEl.querySelector('[data-calltrace="pill"][data-kind="ca"]')) {
+  if (!caPill) {
     const ca = extractAddresses(textEl.textContent ?? "")[0];
     if (ca) {
       const el = pill(ca);

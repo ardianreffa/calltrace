@@ -88,6 +88,8 @@ describe("content script", () => {
     p.dispatchEvent(new Event("mouseenter"));
     await new Promise((r) => setTimeout(r, 50));
     expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ type: "resolve", q: "$HINTED", ca: "4B8CdHPZ8ng1CtMP2Jk2W8wGAwJ5nJnap1deVsz2pump" }));
+    // One pill per token per tweet: the cashtag pill covers the CA, no second pill.
+    expect(art.querySelectorAll('[data-calltrace="pill"]')).toHaveLength(1);
     art.remove();
   });
 
