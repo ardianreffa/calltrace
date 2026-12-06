@@ -20,10 +20,10 @@ const SANS = `"Helvetica Neue","CT Inter Tight",Helvetica,Arial,sans-serif`;
 const MONO = `"CT JetBrains Mono","JetBrains Mono",ui-monospace,Menlo,monospace`;
 
 export const CARD_CSS = `
-  .card{display:none;position:fixed;width:340px;box-sizing:border-box;max-height:calc(100vh - 16px);overflow-x:hidden;overflow-y:auto;overscroll-behavior:contain;
+  .card{display:none;position:fixed;width:340px;box-sizing:border-box;max-height:calc(100vh - 16px);overflow:hidden;overscroll-behavior:contain;
     border-radius:18px;background:#050605;color:#fff;border:1px solid rgba(255,255,255,.14);box-shadow:0 24px 60px rgba(0,0,0,.45);
     font:400 13px/1.4 ${SANS};pointer-events:auto;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) transparent}
-  .card.open{display:block}
+  .card.open{display:flex;flex-direction:column} .card>*{flex-shrink:0}
   .card.pinned{border-color:#8DC63F;box-shadow:0 0 0 1px #8DC63F,0 0 28px rgba(141,198,63,.35),0 24px 60px rgba(0,0,0,.55)}
   .mono{font-family:${MONO};font-weight:500;letter-spacing:.06em;text-transform:uppercase}
   .mut{color:rgba(255,255,255,.58)} .up{color:#A6E05A} .down{color:#FF8A75} a{color:#A6E05A;text-decoration:none} a:hover{text-decoration:underline}
@@ -133,6 +133,9 @@ export const CARD_CSS = `
     color:#A6E05A;font:500 10px ${MONO};letter-spacing:.08em;text-transform:uppercase;cursor:pointer}
   .more:hover{background:rgba(141,198,63,.14);border-color:#A6E05A}
   .details{display:none} .card.expanded .details{display:block}
+  /* Sticky layout: header, coin data and footer stay put; only Details scrolls inside the card. */
+  .card>.details{flex:1 1 auto;min-height:0;overflow-y:auto;overscroll-behavior:contain;scrollbar-width:thin;scrollbar-color:rgba(255,255,255,.2) transparent;
+    border-top:1px solid rgba(255,255,255,.08);margin-top:12px;padding-bottom:14px;-webkit-mask-image:linear-gradient(#000 calc(100% - 14px),transparent);mask-image:linear-gradient(#000 calc(100% - 14px),transparent)}
   .details .chart{margin:10px 14px 0}
   .stats.mini{margin:6px 0 0}
   .kvline{display:flex;align-items:center;gap:12px;margin-top:6px;font-size:12px;flex-wrap:wrap} .kvline i{font-style:normal;font-size:8.5px;color:rgba(255,255,255,.55);text-transform:uppercase;margin-right:3px}
