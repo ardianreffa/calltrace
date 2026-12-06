@@ -92,3 +92,21 @@ describe("GET /resolve with tweet + handle", () => {
     expect(await store.callsForToken("EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", 10)).toEqual([]);
   });
 });
+
+describe("recent callers", () => {
+  it("counts credible calls of the last 24h and picks the most viewed", () => {
+    const now = Date.parse("2026-12-06T12:00:00Z");
+    const tl = buildTimeline(
+      [
+        { ...call("1", "old", "2026-11-01T10:00:00Z", 1), views: 900000 },
+        { ...call("2", "small", "2026-12-06T08:00:00Z", 2), views: 3000 },
+        { ...call("3", "big", "2026-12-06T02:00:00Z", 2), views: 120000 },
+        { ...call("4", "late", "2026-12-06T11:00:00Z", 2), views: null },
+      ],
+      "2026-10-01T00:00:00Z", 2, undefined, 5, now,
+    );
+    expect(tl.recent24h).toBe(3);
+    expect(tl.topRecent?.handle).toBe("big");
+    expect(tl.topRecent?.views).toBe(120000);
+  });
+});

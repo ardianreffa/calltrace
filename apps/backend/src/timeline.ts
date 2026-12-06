@@ -71,6 +71,7 @@ export interface TimelineEntry {
   flags: string[]; // spam signals; empty = credible
   verified: boolean | null; // author confirmed through X oEmbed
   source: CallRecord["source"];
+  views: number | null; // tweet views when the sighting was recorded
 }
 
 export interface Timeline {
@@ -82,6 +83,8 @@ export interface Timeline {
   thisCredibleRank: number | null;
   credible: TimelineEntry[]; // first credible callers (spam filtered), the list the card features
   thisFlags: string[] | null; // why the viewed tweet is not credible, if recorded
+  recent24h: number; // credible calls tweeted in the last 24h
+  topRecent: TimelineEntry | null; // the most viewed credible call of the last 24h (latest if no views)
 }
 
 const pctChange = (from: number | null, to: number | null) =>
@@ -93,6 +96,7 @@ export function buildTimeline(
   currentPrice: number | null,
   thisTweetId?: string,
   show = 5,
+  now = Date.now(),
 ): Timeline {
   const sorted = [...calls].sort((a, b) => Date.parse(a.tweetedAt) - Date.parse(b.tweetedAt) || a.tweetId.localeCompare(b.tweetId));
   const copies = copyPasteHashes(sorted);
@@ -111,6 +115,7 @@ export function buildTimeline(
       flags,
       verified: c.verified ?? null,
       source: c.source,
+      views: c.views ?? null,
     }));
   };
   const flagged = sorted.map((c) => ({ c, flags: spamFlags(c, copies) }));
@@ -119,6 +124,12 @@ export function buildTimeline(
   const idx = (list: TimelineEntry[]) => (thisTweetId ? list.findIndex((e) => e.tweetId === thisTweetId) : -1);
   const thisIndex = idx(all);
   const thisCredible = idx(credible);
+  const recent = credible.filter((e) => now - Date.parse(e.tweetedAt) <= 24 * 3600_000);
+  const topRecent = recent.reduce<TimelineEntry | null>((best, e) => {
+    if (!best) return e;
+    const bv = best.views ?? -1, ev = e.views ?? -1;
+    return ev > bv || (ev === bv && Date.parse(e.tweetedAt) > Date.parse(best.tweetedAt)) ? e : best;
+  }, null);
   return {
     poolCreatedAt,
     total: all.length,
@@ -128,5 +139,7 @@ export function buildTimeline(
     thisCredibleRank: thisCredible >= 0 ? thisCredible + 1 : null,
     credible: credible.slice(0, show),
     thisFlags: thisIndex >= 0 ? all[thisIndex].flags : null,
+    recent24h: recent.length,
+    topRecent,
   };
 }

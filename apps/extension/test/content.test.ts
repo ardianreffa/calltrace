@@ -182,10 +182,10 @@ describe("content script", () => {
     expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ type: "resolve", q: "$PEPE2", t: 1764956877, tweet: "1996999999999999999", handle: "big_kol" }));
     const host = [...document.documentElement.children].find((x) => (x as HTMLElement).shadowRoot) as HTMLElement;
     const text = host.shadowRoot!.querySelector(".card")!.textContent!.replace(/\s+/g, " ");
-    for (const s of ["First callers", "5 credible", "01 @early_anon", "30m after pool", "+1900%", "Call #5 of 5", "Late call"]) {
+    for (const s of ["Earliest seen", "5 credible", "01 @early_anon", "30m after pool", "+1900%", "Late · #5/5", "at $0.100"]) {
       expect(text).toContain(s);
     }
-    expect(host.shadowRoot!.querySelector(".badge.late")!.getAttribute("title")).toContain("Price +1800% vs first caller");
+    expect(host.shadowRoot!.querySelector(".badge.late")!.getAttribute("title")).toContain("price +1800% vs the earliest call");
   });
 
   it("shows a front-run indication with evidence links and a disclaimer", async () => {
@@ -301,7 +301,7 @@ describe("content script", () => {
     const c = host.shadowRoot!.querySelector<HTMLElement>(".card")!;
     expect(parseFloat(c.style.top)).toBeLessThanOrEqual(innerHeight - 8 - 200);
     expect(parseFloat(c.style.left)).toBeLessThan(innerWidth - 40);
-    const rowsEls = [...c.querySelectorAll(".row")];
+    const rowsEls = [...c.querySelectorAll(".details .row")];
     expect(rowsEls[0].textContent).toContain("@checked");
     expect(rowsEls[0].querySelector('svg[aria-label="Verified author"]')).not.toBeNull();
     expect(rowsEls[1].querySelector('svg[aria-label="Verified author"]')).toBeNull();

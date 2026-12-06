@@ -63,6 +63,7 @@ export interface TimelineEntry {
   changeSinceCallPct: number | null;
   vsFirstCallPct: number | null;
   flags?: string[];
+  views?: number | null;
   verified?: boolean | null;
   source?: "seed" | "user" | "sighting";
 }
@@ -75,6 +76,8 @@ export interface Timeline {
   credibleTotal?: number;
   thisCredibleRank?: number | null;
   credible?: TimelineEntry[];
+  recent24h?: number;
+  topRecent?: TimelineEntry | null;
   thisFlags?: string[] | null;
 }
 
