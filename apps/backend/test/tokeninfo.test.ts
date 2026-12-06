@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { logoFrom, toSafety } from "../src/tokeninfo.js";
-import { toPoolSummary } from "../src/resolve.js";
+import { earliestPool, toPoolSummary } from "../src/resolve.js";
 
 describe("token info", () => {
   it("reads holders, top 10 share and authorities", () => {
@@ -29,5 +29,17 @@ describe("pool stats", () => {
     }, relationships: { base_token: { data: { id: "solana_Mint" } } } });
     expect(p).toMatchObject({ change5mPct: 0.4, change1hPct: -1.25, change24hPct: 3.1, txns1h: { buys: 212, sells: 180, buyers: 150, sellers: 120 } });
     expect(toPoolSummary({ attributes: { address: "P" } }).txns1h).toBeNull();
+  });
+});
+
+describe("launch pool", () => {
+  it("is the token's earliest pool, e.g. the pump.fun curve before migration", () => {
+    const pools = [
+      { poolAddress: "SWAP", tokenAddress: "T", poolCreatedAt: "2026-12-03T00:00:00Z" },
+      { poolAddress: "CURVE", tokenAddress: "T", poolCreatedAt: "2026-12-01T09:00:00Z" },
+      { poolAddress: "OTHER", tokenAddress: "X", poolCreatedAt: "2026-11-01T00:00:00Z" },
+    ] as any[];
+    expect(earliestPool(pools, "T")).toEqual({ poolAddress: "CURVE", createdAt: "2026-12-01T09:00:00Z" });
+    expect(earliestPool([], "T")).toBeNull();
   });
 });

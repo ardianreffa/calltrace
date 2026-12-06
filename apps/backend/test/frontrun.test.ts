@@ -86,4 +86,18 @@ describe("GET /resolve front-run", () => {
     const res = await createApp(() => client, new MemoryStore()).request(`/resolve?q=${TOKEN}&tweet=${TWEET_ID}&handle=anon`);
     expect((await res.json()).frontRun.status).toBe("no_known_wallet");
   });
+
+  it("picks up a wallet seeded after the card was first opened (no stale cache)", async () => {
+    const { client } = fakeClient({
+      "/onchain/networks/solana/tokens/": fixture("token_pools_wif"),
+      "/onchain/networks/solana/wallets/": { data: [trade("b1", at(-2), "buy", 436), trade("s1", at(15), "sell", 132)] },
+    });
+    const wallets: any[] = [];
+    const store = new MemoryStore(wallets);
+    const app = createApp(() => client, store);
+    const url = `/resolve?q=${TOKEN}&tweet=${TWEET_ID}&handle=sh4vwty`;
+    expect((await (await app.request(url)).json()).frontRun.status).toBe("no_known_wallet");
+    wallets.push({ handle: "sh4vwty", wallet: "WALLET9", sourceUrl: "https://kolscan.io/account/WALLET9" });
+    expect((await (await app.request(url)).json()).frontRun.status).toBe("indication");
+  });
 });

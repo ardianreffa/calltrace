@@ -247,7 +247,7 @@ async function showCard(q: string, anchor: Element, refresh = false, flash = "")
     </div>
     ${heroHtml(st, res.sinceTweetError ?? (t === undefined ? "tweet time not found on the page" : null), badgesHtml(tl, res.frontRun ?? null, res.frontRunError ?? null))}
     ${statsHtml(p)}
-    ${firstCallerHtml(tl, p.poolCreatedAt)}
+    ${firstCallerHtml(tl, res.launchedAt ?? p.poolCreatedAt)}
     ${detailsToggleHtml(detailsOpen)}
     <div class="details">
       ${st ? chartHtml(st.path ?? [], st.peakSinceTweet) : ""}
@@ -255,7 +255,7 @@ async function showCard(q: string, anchor: Element, refresh = false, flash = "")
       ${firstBuyersHtml(res.firstBuyers ?? null, res.firstBuyersError ?? null)}
       ${frontRunHtml(res.frontRun ?? null)}
       ${safetyHtml(res.safety ?? null)}
-      ${poolHtml(p)}
+      ${poolHtml(p, res.launchedAt ?? null)}
     </div>
     ${footHtml(res.coingeckoUrl)}`;
   card.classList.toggle("expanded", detailsOpen);

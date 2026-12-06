@@ -25,6 +25,7 @@ export interface Resolved {
   sinceTweetError?: string | null;
   imageUrl?: string | null;
   safety?: TokenSafety | null;
+  launchedAt?: string | null; // first pool of the token (pump.fun curve before migration)
   firstBuyers?: FirstBuyers | null;
   firstBuyersError?: string | null;
   timeline?: Timeline | null;

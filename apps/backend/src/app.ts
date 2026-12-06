@@ -77,6 +77,9 @@ export function createApp(
     if (!result) return c.json({ error: "not found", attribution: ATTRIBUTION }, 404);
     // ambiguous = the UI should show "did you mean" with the alternatives.
     const ambiguous = result.confidence !== "high";
+    // Launch = the token's earliest pool (pump.fun curve before migration), else the main pool.
+    const launchedAt = result.launch?.createdAt ?? result.pool.poolCreatedAt;
+    const launchPool = result.launch?.poolAddress ?? result.pool.poolAddress;
 
     // Optional tweet + handle: the tweet being viewed. Its time comes from the tweet id itself
     // (a client cannot backdate it); t (unix seconds) is accepted when no tweet id is given.
@@ -153,7 +156,7 @@ export function createApp(
         }
       }
       console.info(`[calltrace] ${validTweet ? `recorded @${handle}/${tweetId}` : "no tweet to record"}; ${calls.length} call(s) for ${result.pool.tokenAddress} in ${store.kind}`);
-      timeline = await verifyTop(calls, result.pool.poolCreatedAt, result.pool.priceUsd, validTweet ? tweetId : undefined);
+      timeline = await verifyTop(calls, launchedAt, result.pool.priceUsd, validTweet ? tweetId : undefined);
     } catch (err) {
       timelineError = err instanceof Error ? err.message : "timeline unavailable";
       console.error("[calltrace] timeline failed:", timelineError);
@@ -165,9 +168,12 @@ export function createApp(
     if (validTweet) {
       try {
         const token = result.pool.tokenAddress;
-        frontRun = await frontRunCache.wrap(`fr:${handle.toLowerCase()}:${token}:${tweetId}`, async () =>
-          checkFrontRun(cg(), handle, await store.kolWallets(handle), token, t),
-        );
+        // Wallets are read fresh every time (cheap), so a wallet seeded a minute ago counts now.
+        const wallets = await store.kolWallets(handle);
+        const key = `fr:${wallets.map((w) => w.wallet).sort().join(",")}:${token}:${tweetId}`;
+        frontRun = wallets.length === 0
+          ? await checkFrontRun(cg(), handle, wallets, token, t)
+          : await frontRunCache.wrap(key, () => checkFrontRun(cg(), handle, wallets, token, t));
       } catch (err) {
         frontRunError = err instanceof CoinGeckoError ? `CoinGecko ${err.status ?? "error"} on wallet trades` : err instanceof Error ? err.message : "front-run check unavailable";
         console.error("[calltrace] front-run check failed:", frontRunError);
@@ -177,36 +183,34 @@ export function createApp(
     // On-chain first buyers of the main pool (launch never changes, so cache for a day).
     let firstBuyers: FirstBuyers | null = null;
     let firstBuyersError: string | null = null;
-    const fbFailed = firstBuyersFailed.get(`fb:${result.pool.poolAddress}`);
+    const fbKey = `fb:${launchPool}`;
+    const fbFailed = firstBuyersFailed.get(fbKey);
     if (fbFailed) firstBuyersError = fbFailed;
-    else if (result.pool.poolCreatedAt) {
+    else if (launchedAt) {
       try {
-        const pool = result.pool;
-        firstBuyers = await firstBuyersCache.wrap(`fb:${pool.poolAddress}`, async () => {
-          const fb = await fetchFirstBuyers(cg(), pool.poolAddress, pool.tokenAddress, pool.poolCreatedAt!);
-          // Tag known KOL wallets (best effort).
-          try {
-            const kols = await store.kolByWallets(fb.buyers.map((b) => b.wallet));
-            for (const b of fb.buyers) {
-              const k = kols.find((x) => x.wallet === b.wallet);
-              if (k) { b.kolHandle = k.handle; b.kolSourceUrl = k.sourceUrl; }
-            }
-          } catch (err) {
-            console.error("[calltrace] kol lookup failed:", err instanceof Error ? err.message : err);
+        const cached = await firstBuyersCache.wrap(fbKey, () => fetchFirstBuyers(cg(), launchPool, result.pool.tokenAddress, launchedAt));
+        // Copy, then tag known KOL wallets fresh (wallets can be added at any time).
+        firstBuyers = { ...cached, buyers: cached.buyers.map((b) => ({ ...b })) };
+        try {
+          const kols = await store.kolByWallets(firstBuyers.buyers.map((b) => b.wallet));
+          for (const b of firstBuyers.buyers) {
+            const k = kols.find((x) => x.wallet === b.wallet);
+            if (k) { b.kolHandle = k.handle; b.kolSourceUrl = k.sourceUrl; }
           }
-          return fb;
-        });
+        } catch (err) {
+          console.error("[calltrace] kol lookup failed:", err instanceof Error ? err.message : err);
+        }
       } catch (err) {
         firstBuyersError = err instanceof CoinGeckoError ? `CoinGecko ${err.status ?? "error"} on pool trades` : err instanceof Error ? err.message : "first buyers unavailable";
         console.error("[calltrace] first buyers failed:", firstBuyersError);
         // Do not hammer CoinGecko on every hover of a pool that fails (old pool, plan limits).
-        firstBuyersFailed.set(`fb:${result.pool.poolAddress}`, firstBuyersError);
+        firstBuyersFailed.set(fbKey, firstBuyersError);
       }
     }
 
     // Why a call was not recorded, so the card can say so instead of hiding the section.
     const recordSkipped = validTweet ? null : tweetId || handle ? "invalid tweet id or handle" : "no tweet link sent";
-    return c.json({ ...result, ambiguous, sinceTweet: since, sinceTweetError, imageUrl, safety, firstBuyers, firstBuyersError, coingeckoUrl, timeline, timelineError, recordSkipped, frontRun, frontRunError, attribution: ATTRIBUTION });
+    return c.json({ ...result, ambiguous, sinceTweet: since, sinceTweetError, imageUrl, safety, launchedAt, firstBuyers, firstBuyersError, coingeckoUrl, timeline, timelineError, recordSkipped, frontRun, frontRunError, attribution: ATTRIBUTION });
   });
 
   // POST /sightings {items:[{tweet, handle, qs:["$WIF"|mint], signals:{reply,tags,views,th}}]}

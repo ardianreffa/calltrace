@@ -45,6 +45,9 @@ export interface Resolution {
   source: "contract_address" | "coingecko_listing" | "onchain_search";
   coinId?: string;
   alternatives: PoolSummary[];
+  // The token's earliest pool (e.g. the pump.fun bonding curve before migration). Launch time and
+  // first buyers come from here; price and liquidity come from the deepest pool.
+  launch: { poolAddress: string; createdAt: string } | null;
 }
 
 const stripNetwork = (id?: string) => (id ? id.replace(/^solana_/, "") : "");
@@ -89,6 +92,15 @@ function bestPerToken(pools: PoolSummary[]): PoolSummary[] {
   return [...best.values()];
 }
 
+export function earliestPool(pools: PoolSummary[], token: string): { poolAddress: string; createdAt: string } | null {
+  let best: { poolAddress: string; createdAt: string } | null = null;
+  for (const p of pools) {
+    if (p.tokenAddress !== token || !p.poolCreatedAt || !p.poolAddress) continue;
+    if (!best || Date.parse(p.poolCreatedAt) < Date.parse(best.createdAt)) best = { poolAddress: p.poolAddress, createdAt: p.poolCreatedAt };
+  }
+  return best;
+}
+
 export function passesFloor(p: PoolSummary, now = Date.now()) {
   const oldEnough = p.poolCreatedAt ? now - Date.parse(p.poolCreatedAt) >= MIN_POOL_AGE_MS : false;
   return (p.liquidityUsd ?? 0) >= MIN_LIQUIDITY_USD && oldEnough;
@@ -111,8 +123,10 @@ async function listedSolanaMint(cg: CoinGecko, symbol: string): Promise<{ id: st
 
 export async function resolveQuery(cg: CoinGecko, q: string, now = Date.now()): Promise<Resolution | null> {
   if (SOLANA_ADDRESS.test(q)) {
-    const pool = deepestPool((await cg.tokenPools(q)).data ?? []);
-    return pool && { pool, confidence: "high", source: "contract_address", alternatives: [] };
+    const raw = (await cg.tokenPools(q)).data ?? [];
+    const pool = deepestPool(raw);
+    const all = raw.map(toPoolSummary);
+    return pool && { pool, confidence: "high", source: "contract_address", alternatives: [], launch: earliestPool(all, pool.tokenAddress) };
   }
 
   const symbol = normSymbol(q);
@@ -123,11 +137,12 @@ export async function resolveQuery(cg: CoinGecko, q: string, now = Date.now()): 
 
   const listed = await listedSolanaMint(cg, symbol);
   if (listed) {
-    const pool = deepestPool((await cg.tokenPools(listed.mint)).data ?? []);
+    const raw = (await cg.tokenPools(listed.mint)).data ?? [];
+    const pool = deepestPool(raw);
     if (pool) {
       // "Did you mean" only lists real alternatives, not dust copycats (same floor as the fallback).
       const alternatives = candidates.filter((p) => p.tokenAddress !== listed.mint && passesFloor(p, now)).slice(0, 3);
-      return { pool, confidence: "high", source: "coingecko_listing", coinId: listed.id, alternatives };
+      return { pool, confidence: "high", source: "coingecko_listing", coinId: listed.id, alternatives, launch: earliestPool(raw.map(toPoolSummary), pool.tokenAddress) };
     }
   }
 
@@ -139,5 +154,6 @@ export async function resolveQuery(cg: CoinGecko, q: string, now = Date.now()): 
     confidence: solid.length === 1 ? "medium" : "low",
     source: "onchain_search",
     alternatives: rest.slice(0, 3),
+    launch: earliestPool(searched, pool.tokenAddress),
   };
 }

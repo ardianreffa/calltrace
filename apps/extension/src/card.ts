@@ -338,10 +338,10 @@ export function safetyHtml(sf: TokenSafety | null): string {
 }
 
 // Details: pool facts and links.
-export function poolHtml(p: PoolSummary): string {
+export function poolHtml(p: PoolSummary, launchedAt: string | null = null): string {
   const pair = `https://www.geckoterminal.com/solana/pools/${encodeURIComponent(p.poolAddress)}`;
   return `<div class="sec"><div class="hd mono"><span>Pool</span><span>${escapeHtml(p.name)}</span></div>
-    <div class="kvline"><span><i class="mono">Age</i> ${age(p.poolCreatedAt)}</span><span><i class="mono">DEX</i> ${escapeHtml(p.dex ?? "n/a")}</span>
+    <div class="kvline"><span title="Since the token's first pool launched"><i class="mono">Age</i> ${age(launchedAt ?? p.poolCreatedAt)}</span><span><i class="mono">DEX</i> ${escapeHtml(p.dex ?? "n/a")}</span>
     <a href="${pair}" target="_blank" rel="noopener">Pair ↗</a><button class="copyca" type="button">Copy contract</button></div></div>`;
 }
 
