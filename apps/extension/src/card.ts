@@ -32,6 +32,8 @@ export const CARD_CSS = `
     background:radial-gradient(50% 50% at 50% 50%,rgba(166,224,90,.55) 0%,rgba(141,198,63,.28) 35%,rgba(141,198,63,.06) 62%,rgba(5,6,5,0) 75%)}
   .brand{position:relative;display:flex;cursor:grab;user-select:none;touch-action:none;justify-content:space-between;align-items:center}
   .card.dragging,.card.dragging .brand{cursor:grabbing;user-select:none} .brand button{cursor:pointer}
+  .grip{display:inline-flex;align-items:center;justify-content:center;width:14px;height:22px;margin-left:-4px;color:rgba(255,255,255,.85);transition:color .15s}
+  .brand:hover .grip,.card.dragging .grip{color:#A6E05A}
   .brand .l,.brand .r{display:flex;align-items:center;gap:7px}
   .mark{width:20px;height:20px;border-radius:4px;background:#8DC63F;display:inline-flex;align-items:center;justify-content:center}
   .brand .name{font:500 10.5px/1 ${MONO};letter-spacing:.08em}
@@ -133,7 +135,7 @@ export const SOLANA_BADGE = `<span class="chain" title="Solana">SOLANA</span>`;
 
 // Brand row: icon + CALLTRACE, the SOLANA badge, and the pin button.
 export function brandHtml(pinned: boolean): string {
-  return `<div class="brand" title="Drag to move"><div class="l">${MARK}<span class="name">CALLTRACE</span></div>
+  return `<div class="brand" title="Drag to move"><div class="l"><span class="grip" aria-hidden="true"><svg width="10" height="16" viewBox="0 0 10 16" fill="currentColor"><circle cx="2.5" cy="3" r="1.5"/><circle cx="7.5" cy="3" r="1.5"/><circle cx="2.5" cy="8" r="1.5"/><circle cx="7.5" cy="8" r="1.5"/><circle cx="2.5" cy="13" r="1.5"/><circle cx="7.5" cy="13" r="1.5"/></svg></span>${MARK}<span class="name">CALLTRACE</span></div>
     <div class="r">${SOLANA_BADGE}<button class="pin" type="button" aria-label="${pinned ? "Unpin card" : "Pin card"}" title="${pinned ? "Unpin (Esc)" : "Pin open"}">${PIN}</button></div></div>`;
 }
 
