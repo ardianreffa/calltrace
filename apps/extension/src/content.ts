@@ -187,13 +187,37 @@ async function tweetSignals(anchor: Element): Promise<TweetSignals> {
 
 // Keeps the card fully on screen: beside the pill when it fits, otherwise to its left, and
 // shifted up as far as needed for pills near the bottom. Taller than the screen = scrolls.
+// Card size S / M / L (button in the header, remembered). A CSS scale from the top-left corner,
+// so the layout inside stays the same and only the on-screen footprint changes. M = 1.
+const SIZES = { S: 0.82, M: 1, L: 1.15 } as const;
+type CardSize = keyof typeof SIZES;
+let cardSize: CardSize = "M";
+const scale = () => SIZES[cardSize];
+function applySize() {
+  const s = scale();
+  card.style.transformOrigin = "top left";
+  card.style.transform = s === 1 ? "" : `scale(${s})`;
+  card.style.maxHeight = `calc((100vh - 16px) / ${s})`;
+  card.querySelectorAll<HTMLElement>(".size").forEach((b) => { b.textContent = cardSize; b.title = `Card size ${cardSize} (click: S / M / L)`; });
+}
+try {
+  chrome.storage?.local?.get?.({ cardSize: "M" })?.then?.((v: { cardSize?: string }) => { if (v.cardSize === "S" || v.cardSize === "L") cardSize = v.cardSize; applySize(); })?.catch?.(() => {});
+} catch { /* storage unavailable: M */ }
+function cycleSize() {
+  cardSize = cardSize === "M" ? "S" : cardSize === "S" ? "L" : "M";
+  applySize();
+  try { chrome.storage?.local?.set?.({ cardSize }); } catch { /* ignore */ }
+  if (dragged) clampCard(); else if (lastAnchor) placeCard(lastAnchor);
+}
+
 function placeCard(anchor: Element) {
   // X re-renders tweets and can drop our pill: keep the card where it is instead of jumping.
   if (!anchor.isConnected && card.style.top) return;
   if (dragged) { clampCard(); return; } // the user moved it: leave it where they put it
+  applySize();
   const r = anchor.getBoundingClientRect();
-  const w = card.offsetWidth || 300;
-  const h = card.offsetHeight || 200;
+  const w = (card.offsetWidth || 300) * scale();
+  const h = (card.offsetHeight || 200) * scale();
   const right = r.right + 8;
   const left = right + w <= innerWidth - 8 ? right : Math.max(8, r.left - 8 - w);
   const top = Math.max(8, Math.min(r.top - 8, innerHeight - 8 - h));
@@ -209,8 +233,8 @@ let dragged = false;
 let drag: { dx: number; dy: number; id: number } | null = null;
 
 function clampCard() {
-  const w = card.offsetWidth || 300;
-  const h = card.offsetHeight || 200;
+  const w = (card.offsetWidth || 300) * scale();
+  const h = (card.offsetHeight || 200) * scale();
   const left = Math.max(8, Math.min(parseFloat(card.style.left) || 8, innerWidth - 8 - w));
   const top = Math.max(8, Math.min(parseFloat(card.style.top) || 8, innerHeight - 8 - Math.min(h, innerHeight - 16)));
   card.style.left = `${left}px`;
@@ -264,6 +288,7 @@ function setDetails(open: boolean) {
 card.addEventListener("click", (e) => {
   const t = e.target as Element | null;
   if (t?.closest(".more")) { e.preventDefault(); e.stopPropagation(); setDetails(!detailsOpen); return; }
+  if (t?.closest(".size")) { e.preventDefault(); e.stopPropagation(); cycleSize(); return; }
   if (t?.closest(".info")) { e.preventDefault(); e.stopPropagation(); card.querySelector(".note")?.classList.toggle("show"); }
 });
 

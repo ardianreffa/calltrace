@@ -40,6 +40,8 @@ export const CARD_CSS = `
   .brand .name{font:500 10.5px/1 ${MONO};letter-spacing:.08em}
   .chain{font:500 9.5px/1 ${MONO};letter-spacing:.06em;padding:5px 7px;border-radius:4px;border:1px solid rgba(255,255,255,.22);color:rgba(255,255,255,.85);background:rgba(5,6,5,.5)}
   .pin{width:28px;height:28px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;color:rgba(255,255,255,.75);background:rgba(5,6,5,.5);border:1px solid rgba(255,255,255,.22);padding:0}
+  .size{width:28px;height:28px;border-radius:6px;cursor:pointer;color:rgba(255,255,255,.75);background:rgba(5,6,5,.5);border:1px solid rgba(255,255,255,.22);padding:0;font-size:10px}
+  .size:hover,.pin:hover{border-color:#8DC63F}
   .card.pinned .pin{color:#050605;background:#8DC63F;border-color:#8DC63F}
   .tok{position:relative;display:flex;align-items:flex-end;justify-content:space-between;gap:8px;margin-top:22px}
   .tok .l{display:flex;align-items:center;gap:10px;min-width:0}
@@ -189,7 +191,7 @@ export const SOLANA_BADGE = `<span class="chain" title="Solana">SOLANA</span>`;
 // Brand row: icon + CALLTRACE, the SOLANA badge, and the pin button.
 export function brandHtml(pinned: boolean): string {
   return `<div class="brand" title="Drag to move"><span class="grip" aria-hidden="true"><svg width="24" height="10" viewBox="0 0 24 10" fill="currentColor"><circle cx="4" cy="2.5" r="1.9"/><circle cx="12" cy="2.5" r="1.9"/><circle cx="20" cy="2.5" r="1.9"/><circle cx="4" cy="8" r="1.9"/><circle cx="12" cy="8" r="1.9"/><circle cx="20" cy="8" r="1.9"/></svg></span><div class="l">${MARK}<span class="name">CALLTRACE</span></div>
-    <div class="r">${SOLANA_BADGE}<button class="pin" type="button" aria-label="${pinned ? "Unpin card" : "Pin card"}" title="${pinned ? "Unpin (Esc)" : "Pin open"}">${PIN}</button></div></div>`;
+    <div class="r">${SOLANA_BADGE}<button class="size mono" type="button" aria-label="Card size" title="Card size (click: S / M / L)">M</button><button class="pin" type="button" aria-label="${pinned ? "Unpin card" : "Pin card"}" title="${pinned ? "Unpin (Esc)" : "Pin open"}">${PIN}</button></div></div>`;
 }
 
 export function messageHtml(text: string, pinned: boolean): string {

@@ -89,6 +89,19 @@ describe("content script", () => {
     }));
   });
 
+  it("cycles the card size M -> S -> L -> M with the header button", async () => {
+    const host = [...document.documentElement.children].find((e) => (e as HTMLElement).shadowRoot) as HTMLElement;
+    const c = host.shadowRoot!.querySelector<HTMLElement>(".card")!;
+    const btn = () => c.querySelector<HTMLButtonElement>(".size");
+    expect(btn()).not.toBeNull();
+    btn()!.click();
+    expect(c.style.transform).toBe("scale(0.82)");
+    btn()!.click();
+    expect(c.style.transform).toBe("scale(1.15)");
+    btn()!.click();
+    expect(c.style.transform).toBe("");
+  });
+
   it("finds cashtag links with any href inside article div[lang]", async () => {
     const art = document.createElement("article");
     art.innerHTML = '<div lang="en">look <a href="/i/cashtag/BONK" role="link">$BONK</a></div>';
