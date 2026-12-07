@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { pickCandidate } from "../src/context.js";
+import { launchedAfter, pickCandidate } from "../src/context.js";
 
 const tweet = Date.parse("2026-12-04T23:23:00Z");
 
@@ -32,5 +32,22 @@ describe("pickCandidate", () => {
       { tokenAddress: "OLD", launchedAt: "2026-12-01T00:00:00Z", calls: 0 },
     ];
     expect(pickCandidate(cands, tweet, "LATE")).toBe("OLD");
+  });
+  it("falls back to the deepest token that existed when the pick did not and nobody calls any", () => {
+    const cands = [
+      { tokenAddress: "LATE", launchedAt: "2026-12-06T00:00:00Z", calls: 0 },
+      { tokenAddress: "DEEP", launchedAt: "2026-12-04T13:00:00Z", calls: 0 },
+      { tokenAddress: "OLDER", launchedAt: "2026-11-01T00:00:00Z", calls: 0 },
+    ];
+    expect(pickCandidate(cands, tweet, "LATE")).toBe("DEEP");
+  });
+});
+
+describe("launchedAfter", () => {
+  it("allows clock slack and treats unknown launch as possible", () => {
+    expect(launchedAfter("2026-12-04T23:27:00Z", tweet)).toBe(false);
+    expect(launchedAfter("2026-12-04T23:40:00Z", tweet)).toBe(true);
+    expect(launchedAfter(null, tweet)).toBe(false);
+    expect(launchedAfter("2026-12-05T00:00:00Z", null)).toBe(false);
   });
 });

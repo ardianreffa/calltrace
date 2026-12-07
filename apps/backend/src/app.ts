@@ -15,7 +15,7 @@ import { groupCalls, summarize, type CallLog, type CallLogEntry } from "./calllo
 import { toPoolSummary } from "./resolve.js";
 import { authorHint } from "./authorhint.js";
 import { isMajor } from "./majors.js";
-import { contextHint } from "./context.js";
+import { contextHint, launchedAfter } from "./context.js";
 import { fetchExitLiquidity, type ExitLiquidity } from "./exitliq.js";
 import { HANDLE, TWEET_ID, buildTimeline, parseSignals, snowflakeToUnix, type Timeline } from "./timeline.js";
 
@@ -76,6 +76,12 @@ export function createApp(
       }
     } catch (err) {
       if (!(err instanceof TimeoutError)) console.warn("[calltrace] tweet context failed:", err instanceof Error ? err.message : err);
+    }
+    // Still a token that did not exist at tweet time: never present it as a confident match
+    // (the pill shows "?", the card offers the alternatives, nothing gets recorded for it).
+    if (launchedAfterTweet) {
+      console.info(`[calltrace] ${q} on tweet ${tweetId ?? "?"}: ${result.pool.tokenAddress} launched after the tweet, no better candidate`);
+      return { ...result, confidence: "low" };
     }
     return result;
   };
@@ -191,7 +197,8 @@ export function createApp(
     const timelineP = (async () => {
       let priceAtTweet: number | null = null;
       try { priceAtTweet = (await withTimeout(sinceP, PART_MS.since, "price history"))?.priceAtTweet ?? null; } catch { /* recorded without a price; filled later */ }
-      if (validTweet) {
+      // A token that launched after the tweet is a mis-resolution: never record it as a call.
+      if (validTweet && !launchedAfter(launchedAt, t * 1000)) {
         await store.upsertCall({
           tweetId,
           handle,
@@ -545,6 +552,7 @@ export function createApp(
           const caHint = q.startsWith("$") && tweetCa.length === 1 ? tweetCa[0] : undefined;
           const res = await resolveWithContext(q, caHint, handle, tweetId, sightResolveCache);
           if (!res || res.confidence !== "high" || isMajor(res.pool.name.split(" / ")[0])) { skipped++; continue; }
+          if (launchedAfter(res.launch?.createdAt ?? res.pool.poolCreatedAt, t * 1000)) { skipped++; continue; }
           await store.upsertCall({
             tweetId, handle, tokenAddress: res.pool.tokenAddress, poolAddress: res.pool.poolAddress,
             tweetedAt: new Date(t * 1000).toISOString(), priceAtTweet: null, source: "sighting", ...signals,

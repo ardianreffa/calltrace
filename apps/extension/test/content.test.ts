@@ -34,6 +34,16 @@ describe("content script", () => {
     expect(t.querySelectorAll('[data-calltrace="pill"]').length).toBe(1);
   });
 
+  it("adds a pill to a cashtag outside the known text containers (translated tweet)", async () => {
+    const art = document.createElement("article");
+    art.innerHTML = '<div dir="auto"><span>Then, the </span><a href="/search?q=%24Suzy&src=cashtag_click">$Suzy</a><span> meme</span></div>';
+    document.body.append(art);
+    await new Promise((r) => setTimeout(r, 50));
+    const a = art.querySelector("a")!;
+    expect((a.nextElementSibling as HTMLElement)?.dataset.calltrace).toBe("pill");
+    expect(art.querySelectorAll('[data-calltrace="pill"]').length).toBe(1);
+  });
+
   it("finds cashtag links with any href inside article div[lang]", async () => {
     const art = document.createElement("article");
     art.innerHTML = '<div lang="en">look <a href="/i/cashtag/BONK" role="link">$BONK</a></div>';

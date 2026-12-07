@@ -12,6 +12,8 @@ import { CoinGecko } from "../src/coingecko.js";
 import { fetchTweet } from "../src/oembed.js";
 import { resolveQuery } from "../src/resolve.js";
 import { judgeCall, tweetAddresses, tweetCashtags } from "../src/callaudit.js";
+import { launchedAfter } from "../src/context.js";
+import { snowflakeToUnix } from "../src/timeline.js";
 import { authorHint } from "../src/authorhint.js";
 import { TtlCache } from "../src/cache.js";
 import { storeFromEnv } from "../src/store.js";
@@ -52,14 +54,35 @@ const cg = new CoinGecko();
 const store = storeFromEnv();
 const symbolCache = new TtlCache<string | null>(3600_000);
 const resolveCache = new Map<string, string | null>();
+const launchCache = new Map<string, string | null>();
+// Token launched after the tweet (needs no tweet text): the call was a mis-resolution.
+async function isLate(token: string, tweetId: string): Promise<boolean> {
+  if (!launchCache.has(token)) {
+    try {
+      const r = await resolveQuery(cg, token);
+      launchCache.set(token, r?.launch?.createdAt ?? r?.pool.poolCreatedAt ?? null);
+    } catch {
+      launchCache.set(token, null);
+    }
+  }
+  return launchedAfter(launchCache.get(token), (snowflakeToUnix(tweetId) ?? NaN) * 1000);
+}
 let wrong = 0;
 let kept = 0;
 let unknown = 0;
 for (const [tweetId, calls] of byTweet) {
   const t = await fetchTweet(calls[0].handle, tweetId);
   if (t.status !== "ok" || t.text === null) {
-    console.log(`?      @${calls[0].handle}/${tweetId}: tweet not readable (${t.status}), kept`);
-    unknown += calls.length;
+    for (const c of calls) {
+      if (await isLate(c.token_address, tweetId)) {
+        console.log(`WRONG  @${c.handle}/${tweetId} ${c.token_address} (token launched after the tweet)`);
+        wrong++;
+        if (fix) await rest(`calls?tweet_id=eq.${tweetId}&token_address=eq.${c.token_address}`, { method: "DELETE" });
+      } else {
+        console.log(`?      @${c.handle}/${tweetId}: tweet not readable (${t.status}), kept`);
+        unknown++;
+      }
+    }
     continue;
   }
   const cas = tweetAddresses(t.text);
@@ -79,7 +102,7 @@ for (const [tweetId, calls] of byTweet) {
     resolved.push(resolveCache.get(k)!);
   }
   for (const c of calls) {
-    const j = judgeCall(c.token_address, t.text, resolved);
+    const j = judgeCall(c.token_address, t.text, resolved, await isLate(c.token_address, tweetId));
     const mark = j.verdict === "wrong" ? "WRONG " : j.verdict === "keep" ? "ok    " : "?     ";
     console.log(`${mark} @${c.handle}/${tweetId} ${c.token_address} (${j.reason})`);
     if (j.verdict === "wrong") {

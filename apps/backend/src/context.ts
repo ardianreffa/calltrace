@@ -9,19 +9,27 @@ import type { CallStore } from "./store.js";
 
 const SLACK_MS = 5 * 60_000; // clocks and candle edges
 
+// True when the token's first pool opened after the tweet (beyond clock slack): the tweet cannot
+// have meant this token, and a call recorded for it is a mis-resolution.
+export function launchedAfter(launchedAt: string | null | undefined, tweetMs: number | null | undefined): boolean {
+  if (!launchedAt || tweetMs === null || tweetMs === undefined || !Number.isFinite(tweetMs)) return false;
+  const l = Date.parse(launchedAt);
+  return Number.isFinite(l) && l > tweetMs + SLACK_MS;
+}
+
 export interface Candidate { tokenAddress: string; launchedAt: string | null; calls: number }
 
 // Pure part: choose among candidates (resolver order first).
 export function pickCandidate(cands: Candidate[], tweetMs: number | null, current: string): string | undefined {
-  const possible = cands.filter((c) => tweetMs === null || !c.launchedAt || Date.parse(c.launchedAt) <= tweetMs + SLACK_MS);
+  const possible = cands.filter((c) => !launchedAfter(c.launchedAt, tweetMs));
   if (!possible.length) return undefined;
   const best = possible.reduce((a, b) => (b.calls > a.calls ? b : a));
   const cur = possible.find((c) => c.tokenAddress === current);
   // Keep the resolver's pick unless it is impossible, or another token is clearly the called one.
   if (cur && (best.calls === 0 || cur.calls >= best.calls)) return undefined;
-  // The pick did not exist yet at tweet time and nobody calls the others: only a single token that
-  // existed then is a safe answer; otherwise leave it ambiguous.
-  if (!cur && best.calls === 0) return possible.length === 1 ? possible[0].tokenAddress : undefined;
+  // The pick did not exist yet at tweet time and nobody calls the others: the deepest token that
+  // existed then (resolver order) beats one that is certainly wrong.
+  if (!cur && best.calls === 0) return possible[0].tokenAddress;
   return best.tokenAddress === current ? undefined : best.tokenAddress;
 }
 
@@ -39,9 +47,13 @@ export async function contextHint(
   const cands: Candidate[] = await Promise.all(tokens.map(async (tokenAddress) => {
     const [res, calls] = await Promise.all([
       resolveCa(tokenAddress).catch(() => null),
-      store.callsForToken(tokenAddress, 100).then((cs) => cs.filter((c) => c.verified !== false).length).catch(() => 0),
+      store.callsForToken(tokenAddress, 100).catch(() => []),
     ]);
-    return { tokenAddress, launchedAt: res?.launch?.createdAt ?? res?.pool.poolCreatedAt ?? null, calls };
+    const launchedAt = res?.launch?.createdAt ?? res?.pool.poolCreatedAt ?? null;
+    // Calls tweeted before the token existed were mis-resolved (a copycat that took the ticker
+    // later): they must not make the copycat look like the called token.
+    const real = calls.filter((c) => c.verified !== false && !launchedAfter(launchedAt, Date.parse(c.tweetedAt))).length;
+    return { tokenAddress, launchedAt, calls: real };
   }));
   return pickCandidate(cands, tweetSec ? tweetSec * 1000 : null, result.pool.tokenAddress);
 }

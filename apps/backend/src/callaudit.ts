@@ -14,7 +14,9 @@ export function tweetCashtags(text: string): string[] {
 
 // "keep" = the token is in the tweet (its CA, or what its cashtag resolves to today);
 // "wrong" = the tweet names other tokens; "unknown" = could not tell (leave it).
-export function judgeCall(token: string, text: string, resolved: (string | null)[]): { verdict: "keep" | "wrong" | "unknown"; reason: string } {
+export function judgeCall(token: string, text: string, resolved: (string | null)[], launchedAfterTweet = false): { verdict: "keep" | "wrong" | "unknown"; reason: string } {
+  // The token did not exist yet when the tweet was posted: a copycat that took the ticker later.
+  if (launchedAfterTweet) return { verdict: "wrong", reason: "token launched after the tweet" };
   const cas = tweetAddresses(text);
   if (cas.includes(token)) return { verdict: "keep", reason: "CA in tweet" };
   if (resolved.includes(token)) return { verdict: "keep", reason: "cashtag resolves to it" };

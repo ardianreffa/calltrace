@@ -809,6 +809,20 @@ function scan() {
   const blocks = document.querySelectorAll<HTMLElement>(TEXT_SELECTOR);
   stats.textBlocks = blocks.length;
   blocks.forEach((b) => { scanTweetText(b); void queueSighting(b); });
+  scanLooseCashtags();
+}
+
+// Cashtag links inside a tweet but outside the known text containers (X's "Translated from ..."
+// text, new layouts): still get a pill, so no cashtag on a tweet is left without one.
+function scanLooseCashtags() {
+  document.querySelectorAll<HTMLElement>("article a, article [role='link']").forEach((el) => {
+    if (el.closest(TEXT_SELECTOR) || el.closest("[data-calltrace]") || el.querySelector("[data-calltrace]")) return;
+    const text = (el.textContent ?? "").trim();
+    if (!CASHTAG_TEXT.test(text) || isPill(el.nextElementSibling)) return;
+    if (el.parentElement?.closest("a, [role='link']")) return; // the outer link carries it
+    const tag = extractCashtags(text)[0];
+    if (tag) { el.after(pill(`$${tag}`)); stats.cashtagPills++; }
+  });
 }
 
 // Read by the popup's "Diagnose this tab" (same isolated world as this content script).
