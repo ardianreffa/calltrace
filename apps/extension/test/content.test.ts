@@ -396,4 +396,37 @@ describe("content script", () => {
     col.remove();
     history.pushState({}, "", "/");
   });
+
+  it("labels every pill of the same token in a tweet, and shows ? for an unverified match", async () => {
+    const send = (globalThis as any).chrome.runtime.sendMessage;
+    const card = (ambiguous: boolean) => ({
+      ok: true, ambiguous, alternatives: [], confidence: ambiguous ? "low" : "high", attribution: "Data by CoinGecko API",
+      pool: { poolAddress: "P", name: "SUZY / SOL", dex: null, tokenAddress: "HLXa8TgMpY2Q3FCHDRHuYteAgF12H2aeSeweSr72pump", priceUsd: 2.45, liquidityUsd: 1, poolCreatedAt: null },
+      sinceTweet: { tweetedAt: "2026-12-05T10:00:00Z", priceAtTweet: 1, candleAt: "2026-12-05T10:00:00Z", changePct: 145, peakSinceTweet: 3, path: [1, 2] },
+    });
+    send.mockImplementation(async (m: any) => (m.type === "resolve" ? card(false) : { ok: false, error: "test" }));
+    const art = document.createElement("article");
+    art.innerHTML = '<a href="/deg_ape/status/1997000000000000555"><time datetime="2026-12-05T10:00:00.000Z">1h</time></a><div data-testid="tweetText">bought <a href="/x">$SUZY</a> here. eyes on <a href="/y">$SUZY</a> HLXa8TgMpY2Q3FCHDRHuYteAgF12H2aeSeweSr72pump</div>';
+    document.body.append(art);
+    await new Promise((r) => setTimeout(r, 50));
+    const pills = [...art.querySelectorAll<HTMLElement>('[data-calltrace="pill"]')];
+    expect(pills).toHaveLength(2);
+    pills[1].dispatchEvent(new Event("click"));
+    await new Promise((r) => setTimeout(r, 60));
+    expect(pills.map((p) => p.textContent)).toEqual(["TRACE· +145%", "TRACE· +145%"]);
+    art.remove();
+
+    send.mockImplementation(async (m: any) => (m.type === "resolve" ? card(true) : { ok: false, error: "test" }));
+    const art2 = document.createElement("article");
+    art2.innerHTML = '<a href="/alex/status/1997000000000000777"><time datetime="2026-12-05T10:00:00.000Z">1h</time></a><div data-testid="tweetText">the <a href="/x">$SUZY</a> run</div>';
+    document.body.append(art2);
+    await new Promise((r) => setTimeout(r, 50));
+    const p2 = art2.querySelector<HTMLElement>('[data-calltrace="pill"]')!;
+    p2.dispatchEvent(new Event("click"));
+    await new Promise((r) => setTimeout(r, 60));
+    expect(p2.textContent).toBe("TRACE· ?");
+    art2.remove();
+    send.mockImplementation(async () => ({ ok: false, error: "test" }));
+    document.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape" }));
+  });
 });

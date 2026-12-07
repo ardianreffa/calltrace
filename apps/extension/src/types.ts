@@ -143,7 +143,7 @@ export interface ExitLiquidity {
 
 // Light label for a tweet's pill.
 export interface PillRequest { type: "pill"; q: string; tweet: string; ca?: string; handle?: string }
-export type PillResult = { ok: true; changePct: number | null; atLossPct: number | null; pending?: boolean } | { ok: false; error: string };
+export type PillResult = { ok: true; changePct: number | null; atLossPct: number | null; pending?: boolean; ambiguous?: boolean } | { ok: false; error: string };
 
 // A cashtag tweet seen on the page (feed, search or profile), recorded without a hover.
 export interface SightingItem { tweet: string; handle: string; qs: string[]; signals: TweetSignals }

@@ -15,6 +15,7 @@ import { groupCalls, summarize, type CallLog, type CallLogEntry } from "./calllo
 import { toPoolSummary } from "./resolve.js";
 import { authorHint } from "./authorhint.js";
 import { isMajor } from "./majors.js";
+import { contextHint } from "./context.js";
 import { fetchExitLiquidity, type ExitLiquidity } from "./exitliq.js";
 import { HANDLE, TWEET_ID, buildTimeline, parseSignals, snowflakeToUnix, type Timeline } from "./timeline.js";
 
@@ -51,6 +52,34 @@ export function createApp(
   // Short: a cleanup (calls:audit) or new sightings should show up on the next open.
   const callLogCache = new TtlCache<CallLog>(30_000);
   const symbolCache = new TtlCache<string | null>(6 * 3600_000);
+  // Resolves a query with every hint we have: the tweet's CA, the author's earlier calls, then the
+  // tweet context (a token launched after the tweet is impossible; the token people actually call
+  // beats a copycat with more liquidity). A cashtag that stays ambiguous is returned as such.
+  const resolveWithContext = async (q: string, caHint: string | undefined, handle: string, tweetId: string | undefined, cache = resolveCache): Promise<Resolution | null> => {
+    const hint = caHint ?? await hintFromAuthor(q, handle, tweetId);
+    const result = await cache.wrap(`resolve:${q.toLowerCase()}:${hint ?? ""}`, () => resolveQuery(cg(), q, Date.now(), hint));
+    if (!result || !q.startsWith("$") || caHint) return result;
+    const tweetSec = tweetId && TWEET_ID.test(tweetId) ? snowflakeToUnix(tweetId) ?? null : null;
+    const launchMs = result.launch ? Date.parse(result.launch.createdAt) : NaN;
+    const launchedAfterTweet = tweetSec !== null && Number.isFinite(launchMs) && launchMs > tweetSec * 1000 + 5 * 60_000;
+    if (result.confidence === "high" && !launchedAfterTweet) return result;
+    try {
+      const better = await withTimeout(
+        contextHint(result, tweetSec, store, (ca) => resolveCache.wrap(`resolve:${ca.toLowerCase()}:`, () => resolveQuery(cg(), ca))),
+        3000, "tweet context");
+      if (better) {
+        const r2 = await cache.wrap(`resolve:${q.toLowerCase()}:${better}`, () => resolveQuery(cg(), q, Date.now(), better));
+        if (r2 && r2.pool.tokenAddress === better) {
+          console.info(`[calltrace] ${q} on tweet ${tweetId ?? "?"}: tweet context picked ${better} over ${result.pool.tokenAddress}`);
+          return r2;
+        }
+      }
+    } catch (err) {
+      if (!(err instanceof TimeoutError)) console.warn("[calltrace] tweet context failed:", err instanceof Error ? err.message : err);
+    }
+    return result;
+  };
+
   // Cashtag without a CA in the tweet: the token this author called before with that symbol.
   const hintFromAuthor = async (q: string, handle: string, tweetId?: string): Promise<string | undefined> => {
     if (!q.startsWith("$") || !HANDLE.test(handle)) return undefined;
@@ -132,8 +161,7 @@ export function createApp(
     const caHint = caParam && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(caParam) ? caParam : undefined;
     const hintHandle = (c.req.query("handle") ?? "").trim().replace(/^@/, "");
     const hintTweet = (c.req.query("tweet") ?? "").trim();
-    const hintCa = caHint ?? await hintFromAuthor(q, hintHandle, TWEET_ID.test(hintTweet) ? hintTweet : undefined);
-    const result = await resolveCache.wrap(`resolve:${q.toLowerCase()}:${hintCa ?? ""}`, () => resolveQuery(cg(), q, Date.now(), hintCa));
+    const result = await resolveWithContext(q, caHint, hintHandle, TWEET_ID.test(hintTweet) ? hintTweet : undefined);
     if (!result) return c.json({ error: "not found", attribution: ATTRIBUTION }, 404);
     // ambiguous = the UI should show "did you mean" with the alternatives.
     const ambiguous = result.confidence !== "high";
@@ -242,6 +270,8 @@ export function createApp(
       if (!since && Number.isFinite(t) && t > 0) sinceTweetError = "tweet time is invalid or in the future";
     } else {
       sinceTweetError = errMsg(sinceR.reason, "price history");
+      // A pool that opened after the tweet has no price at tweet time: say why in plain words.
+      if (launchedAt && Number.isFinite(t) && Date.parse(launchedAt) > t * 1000 + 5 * 60_000) sinceTweetError = "this token launched after the tweet, so the tweet may mean another token with this ticker";
       console.error("[calltrace] since-tweet lookup failed:", sinceTweetError);
     }
 
@@ -457,14 +487,16 @@ export function createApp(
     const tweetId = (c.req.query("tweet") ?? "").trim();
     if (!SIGHT_QUERY.test(q) || !TWEET_ID.test(tweetId)) return c.json({ error: "expected q and tweet" }, 400);
     const caParam = c.req.query("ca")?.trim();
-    const hintCa = (caParam && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(caParam) ? caParam : undefined)
-      ?? await hintFromAuthor(q, (c.req.query("handle") ?? "").trim().replace(/^@/, ""), tweetId);
+    const caHint = caParam && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(caParam) ? caParam : undefined;
+    const pillHandle = (c.req.query("handle") ?? "").trim().replace(/^@/, "");
     const t = snowflakeToUnix(tweetId)!;
-    let body: { changePct: number | null; pool?: string };
+    let body: { changePct: number | null; pool?: string; ambiguous?: boolean };
     try {
-      body = await pillCache.wrap(`pill:${q.toLowerCase()}:${hintCa ?? ""}:${tweetId}`, async () => {
-      const result = await resolveCache.wrap(`resolve:${q.toLowerCase()}:${hintCa ?? ""}`, () => resolveQuery(cg(), q, Date.now(), hintCa));
-      if (!result || result.confidence !== "high" || isMajor(result.pool.name.split(" / ")[0])) return { changePct: null };
+      body = await pillCache.wrap(`pill:${q.toLowerCase()}:${caHint ?? ""}:${tweetId}`, async () => {
+      const result = await resolveWithContext(q, caHint, pillHandle, tweetId);
+      // Several tokens use this ticker and nothing in the tweet says which: say so on the pill.
+      if (result && result.confidence !== "high") return { changePct: null, ambiguous: true };
+      if (!result || isMajor(result.pool.name.split(" / ")[0])) return { changePct: null };
       const since = await withTimeout(sinceCache.wrap(`since:${result.pool.poolAddress}:${Math.floor(t / 60)}`, () => sinceTweet(cg(), result.pool.poolAddress, t, result.pool.priceUsd)), PART_MS.since, "price history");
       return { changePct: since?.changePct ?? null, pool: result.pool.poolAddress };
       });
@@ -480,7 +512,7 @@ export function createApp(
       const hit = exitCache.find((k) => k.startsWith(prefix)) ?? exitProgress.find((k) => k.startsWith(prefix));
       if (hit && hit.wallets >= 5) atLossPct = hit.atLossPct;
     }
-    return c.json({ changePct: body.changePct, atLossPct });
+    return c.json({ changePct: body.changePct, atLossPct, ambiguous: body.ambiguous ?? false });
   });
 
   // POST /sightings {items:[{tweet, handle, qs:["$WIF"|mint], signals:{reply,tags,views,th}}]}
@@ -510,8 +542,8 @@ export function createApp(
         sighted.add(key);
         if (sighted.size > 20_000) sighted.clear();
         try {
-          const hint = q.startsWith("$") ? (tweetCa.length === 1 ? tweetCa[0] : await hintFromAuthor(q, handle, tweetId)) : undefined;
-          const res = await sightResolveCache.wrap(`resolve:${q.toLowerCase()}:${hint ?? ""}`, () => resolveQuery(cg(), q, Date.now(), hint));
+          const caHint = q.startsWith("$") && tweetCa.length === 1 ? tweetCa[0] : undefined;
+          const res = await resolveWithContext(q, caHint, handle, tweetId, sightResolveCache);
           if (!res || res.confidence !== "high" || isMajor(res.pool.name.split(" / ")[0])) { skipped++; continue; }
           await store.upsertCall({
             tweetId, handle, tokenAddress: res.pool.tokenAddress, poolAddress: res.pool.poolAddress,
