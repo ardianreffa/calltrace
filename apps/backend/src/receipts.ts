@@ -108,10 +108,19 @@ export function base58Encode(bytes: Uint8Array): string {
   return out;
 }
 
-// Reads a signed transaction (legacy or v0) and accepts it only if it is a Calltrace receipt: memo
-// and compute-budget instructions only, with one ct:v1 memo. The relay sends nothing else, so it
-// cannot be used to push arbitrary transactions. Returns the first signature (the tx id).
-export function inspectReceiptTx(bytes: Uint8Array): { sig: string; memo: string } | { error: string } {
+// Programs that move SOL or tokens. Wallets add their own safety instructions when signing (Phantom
+// adds Lighthouse assertions, compute budget), so the relay does not allow-list programs; it refuses
+// anything that could move funds and requires exactly one ct:v1 memo, so it only ever relays receipts.
+const FUND_PROGRAMS = new Set([
+  "11111111111111111111111111111111", // System (transfers)
+  "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA", // SPL Token
+  "TokenzQdBNbLqP5VEhdkAS6EPFLC1PCnBqCXEpPxuEb", // Token-2022
+  "ATokenGPvbdGVxr1b2hvZbsiqW5xWH25efTNsLJA8knL", // Associated Token Account
+]);
+
+// Reads a signed transaction (legacy or v0) and accepts it only if it is a Calltrace receipt.
+// Returns the first signature (the tx id), the memo and the programs it calls.
+export function inspectReceiptTx(bytes: Uint8Array): { sig: string; memo: string; programs: string[] } | { error: string } {
   if (bytes.length < 100 || bytes.length > 1232) return { error: "transaction size out of range" };
   let i = 0;
   const u16 = () => { let v = 0, shift = 0; for (;;) { if (i >= bytes.length) throw new Error("eof"); const b = bytes[i++]; v |= (b & 0x7f) << shift; if (!(b & 0x80)) return v; shift += 7; if (shift > 14) throw new Error("bad length"); } };
@@ -128,21 +137,22 @@ export function inspectReceiptTx(bytes: Uint8Array): { sig: string; memo: string
     const keys = Array.from({ length: u16() }, () => base58Encode(take(32)));
     take(32); // recent blockhash
     let memo: string | null = null;
+    const programs: string[] = [];
     const nIx = u16();
     for (let k = 0; k < nIx; k++) {
-      const program = keys[bytes[i++]];
+      const program = keys[bytes[i++]] ?? "(lookup table)";
       const nAcc = u16(); take(nAcc);
       const data = take(u16());
-      if (program === COMPUTE_BUDGET) continue;
-      if (program !== MEMO_V1 && program !== MEMO_V2) return { error: "only memo instructions are relayed" };
+      programs.push(program);
+      if (FUND_PROGRAMS.has(program)) return { error: `refusing to relay: the transaction calls ${program}, which can move funds` };
+      if (program !== MEMO_V1 && program !== MEMO_V2) continue;
       let text: string;
       try { text = new TextDecoder("utf-8", { fatal: true }).decode(data); } catch { return { error: "memo is not UTF-8" }; }
       if (!text.startsWith(`${MEMO_PREFIX}|`) || memo !== null) return { error: "not a single Calltrace memo" };
       memo = text;
     }
-    if (versioned && u16() !== 0) return { error: "address lookup tables are not accepted" };
-    if (memo === null) return { error: "no Calltrace memo" };
-    return { sig: base58Encode(sigs[0]), memo };
+    if (memo === null) return { error: `no Calltrace memo (programs: ${programs.join(", ")})` };
+    return { sig: base58Encode(sigs[0]), memo, programs };
   } catch {
     return { error: "could not read the transaction" };
   }

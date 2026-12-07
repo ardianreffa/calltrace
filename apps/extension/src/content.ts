@@ -692,7 +692,7 @@ const pillSeen: { observe(el: Element): void } = typeof IntersectionObserver ===
       }
     }, { rootMargin: "200px 0px" });
 
-const PILL_ICON = `<span style="width:14px;height:14px;border-radius:3px;background:#8DC63F;display:inline-flex;align-items:center;justify-content:center"><svg width="9" height="9" viewBox="0 0 24 24" fill="none" stroke="#050605" stroke-width="3"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/></svg></span>`;
+const PILL_ICON = `<span style="width:14px;height:14px;border-radius:3px;background:#8DC63F;display:inline-flex;align-items:center;justify-content:center"><svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="#050605" stroke-width="3.6" stroke-linecap="round"><path d="M16.6 7.4A6.2 6.2 0 1 0 16.6 16.6"/></svg></span>`;
 
 // Fonts ship with the extension (x.com's CSP blocks font CDNs). Loaded from bytes through the
 // FontFace API, which page CSP does not block; the card falls back to system fonts meanwhile.

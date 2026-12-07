@@ -25,10 +25,14 @@ const fields = { handle: "kol", symbol: "WIF", tokenAddress: WIF, mcUsd: null, t
 const TEXT = "aping $WIF here";
 
 // A signed-looking legacy tx: payer + memo program, one memo instruction, fake signature.
-function signedTx(memo: string): string {
+// extra: another program called first (with one account and 4 bytes of data), like a wallet's
+// safety instruction (Lighthouse) or a System transfer.
+function signedTx(memo: string, extra?: Uint8Array): string {
   const data = new TextEncoder().encode(memo);
   const len = data.length < 128 ? [data.length] : [(data.length & 0x7f) | 0x80, data.length >> 7];
-  const bytes = [1, ...new Array(64).fill(9), 1, 0, 1, 2, ...base58Decode(SAVER), ...base58Decode(MEMO_V1), ...new Array(32).fill(3), 1, 1, 0, ...len, ...data];
+  const keys = extra ? [...base58Decode(SAVER), ...base58Decode(MEMO_V1), ...extra] : [...base58Decode(SAVER), ...base58Decode(MEMO_V1)];
+  const ixs = extra ? [2, 2, 1, 0, 4, 1, 2, 3, 4, 1, 0, ...len, ...data] : [1, 1, 0, ...len, ...data];
+  const bytes = [1, ...new Array(64).fill(9), 1, 0, extra ? 2 : 1, extra ? 3 : 2, ...keys, ...new Array(32).fill(3), ...ixs];
   return Buffer.from(Uint8Array.from(bytes)).toString("base64");
 }
 
@@ -131,6 +135,17 @@ describe("receipt routes", () => {
     const again = await app.request("/receipts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sig, lastValidBlockHeight: 1000 }) });
     expect(again.status).toBe(409);
     expect(sent.length).toBe(2);
+  });
+
+  it("relays a receipt the wallet added its own safety instruction to, but never a transfer", async () => {
+    const { app } = setup(buildMemo(fields), { confirmed: false });
+    const lighthouse = new Uint8Array(32).fill(7);
+    const ok = await app.request("/receipt/send", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tx: signedTx(buildMemo(fields), lighthouse) }) });
+    expect(ok.status).toBe(200);
+    const system = new Uint8Array(32); // 1111...1111 = System program
+    const no = await app.request("/receipt/send", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tx: signedTx(buildMemo(fields), system) }) });
+    expect(no.status).toBe(422);
+    expect((await no.json()).error).toContain("11111111111111111111111111111111");
   });
 
   it("refuses to relay anything that is not a Calltrace memo", async () => {

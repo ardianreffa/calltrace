@@ -909,7 +909,8 @@ export function createApp(
     const b64 = typeof body?.tx === "string" ? body.tx.trim() : "";
     if (!/^[A-Za-z0-9+/]+={0,2}$/.test(b64) || b64.length > 2000) return c.json({ error: "expected a base64 transaction" }, 400);
     const info = inspectReceiptTx(Uint8Array.from(Buffer.from(b64, "base64")));
-    if ("error" in info) return c.json({ error: info.error }, 422);
+    if ("error" in info) { console.warn("[calltrace] relay refused:", info.error); return c.json({ error: info.error }, 422); }
+    console.info(`[calltrace] relaying ${info.sig.slice(0, 8)} programs=${info.programs.join(",")}`);
     if (!parseMemo(info.memo)) return c.json({ error: "the memo is not a valid Calltrace receipt" }, 422);
     try {
       await sendRaw(b64, true, solanaFetch);

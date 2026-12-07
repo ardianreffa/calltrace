@@ -190,7 +190,7 @@ export const CARD_CSS = `
   .ca{white-space:nowrap} .price .d{gap:5px;font-size:9px;white-space:nowrap} .price .d span{white-space:nowrap}
 `;
 
-const MARK = `<span class="mark" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#050605" stroke-width="2.6"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="2.5"/></svg></span>`;
+const MARK = `<span class="mark" aria-hidden="true"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#050605" stroke-width="3.2" stroke-linecap="round"><path d="M16.6 7.4A6.2 6.2 0 1 0 16.6 16.6"/></svg></span>`;
 const PIN = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 3h6l-1 6 4 4H6l4-4z"/><path d="M12 13v8"/></svg>`;
 const COPY = `<svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h10"/></svg>`;
 export const TICK = `<svg width="13" height="13" viewBox="0 0 24 24" role="img" aria-label="Verified author"><title>Author confirmed on X</title><circle cx="12" cy="12" r="10" fill="#8DC63F"/><path d="M7.5 12.5l3 3 6-6.5" fill="none" stroke="#050605" stroke-width="2.6"/></svg>`;
