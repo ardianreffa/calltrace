@@ -1,17 +1,37 @@
 # Calltrace
 
-See who called a Solana token first, who called the top, and who is exit liquidity, right on the X timeline.
+**Trace any Solana memecoin call, right on X. Powered by CoinGecko data.**
 
-Built for **Long Tail: A Solana Hackathon** (CoinGecko API x Superteam). **Data by CoinGecko API.**
+Calltrace is a Chrome extension for X. Hover a `$ticker` or a Solana contract address in any tweet and see what happened since that tweet: the price change, the market cap at the call, the peak after it, whether the caller's public wallet bought before tweeting, and how many of the people who bought after the call are now at a loss. Who called it first, who called the top, and who became exit liquidity.
 
-> Work in progress (day 1 scaffold).
+Built for **Long Tail: A Solana Hackathon** (CoinGecko API x Superteam), Consumer track. **Data by CoinGecko API.**
 
-## How it works
+- **Live demo:** https://calltrace-web.vercel.app (landing page with the extension download)
+- **Download:** [calltrace-extension.zip](https://calltrace-web.vercel.app/calltrace-extension.zip)
+- **Demo video:** _link added after upload_
+- **Backend:** https://calltrace-nine.vercel.app/health
 
-- **Chrome extension (MV3)** reads cashtags and Solana contract addresses in tweets already on screen (no X API) and shows a hover card. The size button in the card header (bigger ↔ normal), or the grip in its bottom-right corner, resizes the card (75% to 130%, remembered), so it covers less of the tweet. Prefer a docked view? Pick **Sidebar** in the popup: the same card opens in Chrome's side panel (hover or click a pill to update it). While the panel is visible the card stays live: price, since-tweet % and market cap refresh every 30s through a light `/quote` call (one cached pools/multi request), the heavier parts every 5 minutes.
-- **Backend (Hono, Vercel)** holds the CoinGecko key, caches responses and resolves tickers: contract address first, else the deepest-liquidity Solana pool whose symbol matches.
-- **Supabase** stores calls and public KOL wallets. Run `supabase/migrations/0001_init.sql` then `0002_grants.sql`, `0003_credibility.sql`, `0004_multi_token.sql` and `0005_verified.sql` in the SQL Editor.
-- **Solana** memo transactions record calls on-chain (coming next).
+## Screenshots
+
+| Hover card on a tweet | Call Log on a profile | Live side panel |
+| --- | --- | --- |
+| ![Hover card](docs/screenshots/hover-card.png) | ![Call Log](docs/screenshots/call-log.png) | ![Side panel](docs/screenshots/side-panel.png) |
+
+## Install (no build needed)
+
+1. Download [calltrace-extension.zip](https://calltrace-web.vercel.app/calltrace-extension.zip) and unzip it.
+2. Open `chrome://extensions` and turn on **Developer mode**.
+3. Click **Load unpacked** and pick the unzipped `calltrace` folder.
+4. Open x.com (refresh tabs that were already open) and hover any `$ticker` or Solana contract address.
+
+## What it does
+
+- **Pill next to every cashtag / CA**: `TRACE · −62% · 70% at loss`, the price change since this tweet, at a glance.
+- **Hover card**: price since the tweet (the tweet time comes from its id, so it cannot be faked), market cap at the call vs now, peak after the tweet, liquidity, volume, holders and mint/freeze authority, first buyers on-chain, and the Exit Liquidity Meter (wallets that bought after the tweet and how many are at a loss).
+- **Front-run indication**: when the caller has a publicly attributed wallet, the card shows whether it bought before the tweet and sold into it, with a Solscan link for every trade.
+- **Call Log on X profiles**: the Solana calls Calltrace has seen from that account, median result, and front-run indications.
+- **Side panel**: the same card docked in Chrome's side panel, refreshing live.
+- **Several contracts in one tweet**: picked by data (calls seen, liquidity), never by the author's ✅/❌ labels.
 
 ### Front-run check: two tiers
 
@@ -26,31 +46,55 @@ Every trade links to Solscan, and the wallet links to its public source. A walle
 
 Instead of a rank among the calls Calltrace has seen, the card shows an on-chain fact that works on any token: how far the price had already run from launch when the tweet went out (price at the tweet vs the price paid in the first buy after the token's first pool opened, e.g. "Up 52× from launch").
 
-### CoinGecko endpoints used
+## How CoinGecko API is used
+
+Every number on screen comes from the CoinGecko API (Pro, on-chain endpoints), called only by the backend; the key never reaches the extension.
 
 | Need | Endpoint |
 | --- | --- |
-| Ticker to pool | `/onchain/search/pools` |
-| Token pools, pool age | `/onchain/networks/solana/tokens/{address}/pools` |
-| Price at tweet time | `/onchain/networks/solana/pools/{pool}/ohlcv/{timeframe}` |
+| Ticker to pool | `/onchain/search/pools`, `/search` |
+| Token pools, launch pool, pool age | `/onchain/networks/solana/tokens/{address}/pools` |
+| Logo, holders, mint/freeze authority, creator | `/onchain/networks/solana/tokens/{address}/info`, `/onchain/networks/solana/tokens/{address}`, `/coins/{id}` |
+| Price at tweet time, peak since tweet | `/onchain/networks/solana/pools/{pool}/ohlcv/{timeframe}` |
 | Wallet trades for the front-run check | `/onchain/networks/solana/wallets/{address}/trades` |
-| First buyers, launch price, exit liquidity | `/onchain/networks/solana/pools/{pool}/trades/range` |
-| Prices for the Call Log | `/onchain/networks/solana/pools/multi/{addresses}` |
+| First buyers, launch price, exit liquidity | `/onchain/networks/solana/pools/{pool}/trades`, `/trades/range` |
+| Live prices for the side panel and Call Log | `/onchain/networks/solana/pools/multi/{addresses}` |
+
+Responses are cached per endpoint (20 seconds to 24 hours) and every part of the card has its own deadline, so a slow call shows "still loading" instead of breaking the card. Every screen that shows data says **Data by CoinGecko API**.
+
+## How Solana is used
+
+- **Solana only, by design.** Calltrace resolves tickers to Solana pools (pump.fun, Raydium, Meteora, …) and ignores other chains, majors and stables.
+- **On-chain facts, not opinions.** Front-run checks, first buyers, launch price and exit liquidity are read from Solana DEX trades (via CoinGecko's on-chain API) and every claim links to the transaction on Solscan, so anyone can check it.
+- **Proof of priority.** The concept was hashed and written to Solana devnet in a memo transaction before the build started (see below).
+
+## Architecture
+
+- `apps/extension`: Chrome MV3 extension (TypeScript, esbuild). Reads tweets already on screen, no X API. Permissions: `storage`, `sidePanel`, and host access to the Calltrace backend and CoinGecko image hosts only.
+- `apps/backend`: Hono on Vercel. Holds the CoinGecko key, caches, resolves tickers, stores calls. Per-IP rate limits (in memory per instance), CORS only for `chrome-extension://` origins, input validated on every route.
+- `supabase/migrations`: Postgres tables for calls and public KOL wallets. Row level security on, no public policies: only the backend's service role can read or write.
+- `apps/web`: static landing page on Vercel.
 
 ## Run locally
 
 Requires Node 20+.
 
 ```bash
-npm ci                              # uses the committed lockfile, never rewrites it
-cp .env.example apps/backend/.env   # fill in CG_KEY
+npm ci                              # uses the committed lockfile
+cp .env.example apps/backend/.env   # fill in CG_KEY, SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY
 npm run dev:backend                 # http://localhost:8787/health
-npm run build:extension             # builds apps/extension/dist
+npm run build:extension             # builds apps/extension/dist against CALLTRACE_API
 ```
+
+Run `supabase/migrations/0001_init.sql` to `0005_verified.sql` in the Supabase SQL Editor (in order). Without Supabase the backend falls back to an in-memory store.
 
 Load `apps/extension/dist` in Chrome: `chrome://extensions` → Developer mode → Load unpacked.
 
-Tests: `npm test` (runs against recorded fixtures, no API key needed).
+Tests: `npm test` (recorded fixtures, no API key or network needed).
+
+## Built during the hackathon
+
+The repository started on 2026-12-05 (first commit and the devnet timestamp below); everything in it was built during the hackathon.
 
 ## Proof of priority
 
@@ -74,3 +118,11 @@ Turn it off anytime with the toggle in the popup.
 ## Who wrote the tweet
 
 The extension never needs the paid X API. Tweet times come from the tweet id (snowflake), so nobody can backdate a call. Authors of the top credible callers, and any tweet a user adds with "Someone called this earlier?", are checked through X's free public oEmbed endpoint (`publish.twitter.com/oembed`): the author comes from X, not from the client, and an added tweet must mention the token's $ticker or contract address. Confirmed callers show a ✓.
+
+## Disclaimer
+
+Front-run flags are indications based on public wallet data, not proof of intent. A flag is shown only when X confirms the tweet's author. Not financial advice.
+
+## License
+
+MIT
