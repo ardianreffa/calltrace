@@ -25,9 +25,15 @@ const CASES_BUDGET_MS = Number(process.env.CASES_BUDGET_MS ?? 20_000);
 interface RealCase {
   handle: string; tokenAddress: string; poolAddress: string | null; symbol: string | null;
   tweetId: string; tweetedAt: string; priceAtTweet: number | null; changePct: number | null;
-  status: "sold_into_call" | "bought_before"; boughtBeforeUsd: number; soldAfterUsd: number;
+  // front_run: the caller's listed wallet bought before the tweet. win: a call that went up.
+  kind: "front_run" | "win";
+  status: "sold_into_call" | "bought_before" | "called_early"; boughtBeforeUsd: number; soldAfterUsd: number;
   evidenceTx: string | null; sourceUrl: string | null;
+  peakPct: number | null; // highest price since the tweet vs the tweet price
+  path: number[]; // real price line: tweet price, OHLCV closes since, current price (oldest first)
 }
+const WIN_MIN_PCT = 50;
+const WIN_LOOKBACK_DAYS = 30;
 // A cashtag ($WIF) or a Solana address.
 const SIGHT_QUERY = /^(\$[A-Za-z][A-Za-z0-9_]{0,14}|[1-9A-HJ-NP-Za-km-z]{32,44})$/;
 
@@ -531,8 +537,8 @@ export function createApp(
             if ((await withTimeout(confirmAuthor(first), Math.max(500, deadline - Date.now()), "author check").catch(() => null)) !== true) continue;
             found.push({
               handle, tokenAddress: first.tokenAddress, poolAddress: first.poolAddress, symbol: null, tweetId: first.tweetId, tweetedAt: first.tweetedAt,
-              priceAtTweet: first.priceAtTweet, changePct: null, status: fr.status, boughtBeforeUsd: fr.boughtBeforeUsd, soldAfterUsd: fr.soldAfterUsd,
-              evidenceTx: fr.evidence.find((e) => e.side === "buy")?.tx ?? fr.evidence[0]?.tx ?? null, sourceUrl: fr.sourceUrl,
+              priceAtTweet: first.priceAtTweet, changePct: null, kind: "front_run", status: fr.status, boughtBeforeUsd: fr.boughtBeforeUsd, soldAfterUsd: fr.soldAfterUsd,
+              evidenceTx: fr.evidence.find((e) => e.side === "buy")?.tx ?? fr.evidence[0]?.tx ?? null, sourceUrl: fr.sourceUrl, peakPct: null, path: [],
             });
           }
         } catch (err) {
@@ -540,7 +546,21 @@ export function createApp(
         }
       }));
       // Prices and symbols from one multi-pool call.
-      const pools = [...new Set(found.map((f) => f.poolAddress).filter((p): p is string => !!p))];
+      // Winners: the earliest call per token in the last 30 days, ranked by price since the tweet.
+      // Only real, recorded calls whose author X confirms; no handle-specific claims.
+      let winPool: CallRecord[] = [];
+      try {
+        const since = new Date(Date.now() - WIN_LOOKBACK_DAYS * 86_400_000).toISOString();
+        const rows = (await withTimeout(store.recentCalls(since, 500), 3000, "recent calls")).filter((r) => r.verified !== false && r.priceAtTweet && r.poolAddress);
+        const byToken = new Map<string, CallRecord>();
+        for (const r of rows) { const g = byToken.get(r.tokenAddress); if (!g || Date.parse(r.tweetedAt) < Date.parse(g.tweetedAt)) byToken.set(r.tokenAddress, r); }
+        const frTokens = new Set(found.map((f) => f.tokenAddress));
+        winPool = [...byToken.values()].filter((r) => !frTokens.has(r.tokenAddress)).slice(0, 30);
+      } catch (err) {
+        console.warn("[calltrace] cases winners failed:", err instanceof Error ? err.message : err);
+      }
+      const pools = [...new Set([...found.map((f) => f.poolAddress), ...winPool.map((w) => w.poolAddress)].filter((p): p is string => !!p))];
+      const winners: RealCase[] = [];
       if (pools.length) {
         try {
           const res = await withTimeout(cg().poolsMulti(pools.slice(0, 30)), PART_MS.info, "prices");
@@ -552,15 +572,50 @@ export function createApp(
             f.symbol = p.name.split(" / ")[0] ?? null;
             if (p.priceUsd !== null && f.priceAtTweet) f.changePct = ((p.priceUsd - f.priceAtTweet) / f.priceAtTweet) * 100;
           }
+          const ranked = winPool.map((w) => {
+            const p = byPool.get(w.poolAddress!);
+            const sym = p ? (p.name.split(" / ")[0] ?? null) : null;
+            const pct = p?.priceUsd != null && w.priceAtTweet ? ((p.priceUsd - w.priceAtTweet) / w.priceAtTweet) * 100 : null;
+            return { w, sym, pct };
+          }).filter((x) => x.sym && !isMajor(x.sym) && x.pct !== null && x.pct >= WIN_MIN_PCT).sort((a, b) => b.pct! - a.pct!);
+          for (const { w, sym, pct } of ranked) {
+            if (winners.length >= 4 || deadline - Date.now() < 1000) break;
+            const ok = await withTimeout(confirmAuthor(w), Math.min(3000, deadline - Date.now()), "author check").catch(() => null);
+            if (ok !== true) continue;
+            winners.push({
+              handle: w.handle, tokenAddress: w.tokenAddress, poolAddress: w.poolAddress, symbol: sym, tweetId: w.tweetId, tweetedAt: w.tweetedAt,
+              priceAtTweet: w.priceAtTweet, changePct: pct, kind: "win", status: "called_early", boughtBeforeUsd: 0, soldAfterUsd: 0,
+              evidenceTx: null, sourceUrl: null, peakPct: null, path: [],
+            });
+          }
         } catch (err) {
           console.warn("[calltrace] cases prices failed:", err instanceof Error ? err.message : err);
         }
       }
-      const cases = found
+      const frCases = found
         .filter((f) => f.symbol && !isMajor(f.symbol))
-        // Sold-into-call cases first, then the largest buys before the tweet.
         .sort((a, b) => Number(b.status === "sold_into_call") - Number(a.status === "sold_into_call") || b.boughtBeforeUsd - a.boughtBeforeUsd)
-        .slice(0, 12);
+        .slice(0, 8);
+      // Alternate front-run indications and winners so the page is not only losses.
+      const cases: RealCase[] = [];
+      for (let k = 0; k < Math.max(frCases.length, winners.length); k++) {
+        if (frCases[k]) cases.push(frCases[k]);
+        if (winners[k]) cases.push(winners[k]);
+      }
+      // Real price line per case from CoinGecko OHLCV (tweet price -> closes -> now).
+      await Promise.all(cases.map(async (cs) => {
+        if (!cs.poolAddress) return;
+        const left = deadline - Date.now() + 8000; // charts get a little extra time; cached 30 min
+        if (left < 500) return;
+        const t = Math.floor(Date.parse(cs.tweetedAt) / 1000);
+        try {
+          const st = await withTimeout(sinceCache.wrap(`sincecase:${cs.poolAddress}:${Math.floor(t / 60)}`, () => sinceTweet(cg(), cs.poolAddress!, t, null)), Math.min(left, PART_MS.since), "price history");
+          if (!st) return;
+          const now = cs.priceAtTweet && cs.changePct !== null ? cs.priceAtTweet * (1 + cs.changePct / 100) : null;
+          cs.path = now !== null && st.path.length ? [...st.path.slice(0, -1), now] : st.path;
+          if (st.peakSinceTweet && st.priceAtTweet > 0) cs.peakPct = ((Math.max(st.peakSinceTweet, now ?? 0) - st.priceAtTweet) / st.priceAtTweet) * 100;
+        } catch { /* no chart for this case */ }
+      }));
       return { cases, updatedAt: new Date().toISOString() };
     });
     // An empty answer (cold start, slow API) is retried soon instead of held for 30 minutes.

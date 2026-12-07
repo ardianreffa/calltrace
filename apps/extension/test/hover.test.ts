@@ -4,7 +4,7 @@ import { beforeAll, describe, expect, it, vi } from "vitest";
 const send = vi.fn(async () => ({
   ok: true,
   pool: { poolAddress: "P", name: "HOV / SOL", dex: null, tokenAddress: "Mint1111111111111111111111111111111111111", priceUsd: 1, liquidityUsd: 1, poolCreatedAt: null },
-  confidence: "high", ambiguous: false, alternatives: [], attribution: "Data by CoinGecko API",
+  confidence: "high", ambiguous: false, alternatives: [], attribution: "Powered by CoinGecko API",
 }));
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let card: HTMLElement;

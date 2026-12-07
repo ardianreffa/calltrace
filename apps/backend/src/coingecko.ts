@@ -3,7 +3,7 @@
 // never in the URL, and must never be shipped inside the browser extension.
 
 export const CG_BASE_URL = "https://pro-api.coingecko.com/api/v3";
-export const ATTRIBUTION = "Data by CoinGecko API";
+export const ATTRIBUTION = "Powered by CoinGecko API";
 
 type Fetch = typeof fetch;
 

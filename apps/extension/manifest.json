@@ -1,8 +1,8 @@
 {
   "manifest_version": 3,
   "name": "Calltrace",
-  "version": "0.16.1",
-  "description": "See who called a Solana token first, who called the top, and who is exit liquidity. Data by CoinGecko API.",
+  "version": "0.16.2",
+  "description": "See who called a Solana token first, who called the top, and who is exit liquidity. Powered by CoinGecko API.",
   "background": {
     "service_worker": "background.js",
     "type": "module"

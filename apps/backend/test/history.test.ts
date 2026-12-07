@@ -99,6 +99,6 @@ describe("GET /quote", () => {
     const tweet = Math.floor(Date.now() / 1000) - 7200;
     const body = await (await app.request(`/quote?pool=PxxxAddr11111111111111111111111111&t=${tweet}`)).json();
     expect(body).toMatchObject({ pool: { priceUsd: 2.5 } });
-    expect(body.attribution).toBe("Data by CoinGecko API");
+    expect(body.attribution).toBe("Powered by CoinGecko API");
   });
 });

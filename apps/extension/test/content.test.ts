@@ -173,7 +173,7 @@ describe("content script", () => {
       safety: { holders: 228000, top10Pct: 23.5, mintAuthority: "revoked", freezeAuthority: "active", updatedAt: null },
       confidence: "high", ambiguous: false, alternatives: [], coingeckoUrl: "https://www.coingecko.com/en/coins/dogwifcoin",
       sinceTweet: { tweetedAt: "2026-12-05T10:02:00Z", priceAtTweet: 1, candleAt: "2026-12-05T10:00:00Z", changePct: 150, peakSinceTweet: 3, path: [1, 1.5, 3, 2.5] },
-      attribution: "Data by CoinGecko API",
+      attribution: "Powered by CoinGecko API",
     }));
     const art = document.createElement("article");
     art.innerHTML = '<time datetime="2026-12-05T10:02:00.000Z"></time><div lang="en"><a href="/x">$FULL</a></div>';
@@ -187,7 +187,7 @@ describe("content script", () => {
     const host = [...document.documentElement.children].find((e) => (e as HTMLElement).shadowRoot) as HTMLElement;
     expect(p.textContent).toBe("TRACE· +150%"); // the hover labels the pill
     const text = host.shadowRoot!.querySelector(".card")!.textContent!.replace(/\s+/g, " ");
-    for (const s of ["$WIF", "5m ▲ 0.4%", "1h ▼ 2.1%", "24h ▼ 19.5%", "Buy/Sell 1h", "212/1.8K", "Top 10", "23.5%", "228K", "Revoked", "Active", "raydium", "Details", "EKpQ…zcjm", "Mcap", "$109.10M", "Vol 24h", "Since this tweet", "At tweet $1.00", "+150%", "▲ Peak $3.00", "View on CoinGecko", "Data by CoinGecko API"]) {
+    for (const s of ["$WIF", "5m ▲ 0.4%", "1h ▼ 2.1%", "24h ▼ 19.5%", "Buy/Sell 1h", "212/1.8K", "Top 10", "23.5%", "228K", "Revoked", "Active", "raydium", "Details", "EKpQ…zcjm", "Mcap", "$109.10M", "Vol 24h", "Since this tweet", "At tweet $1.00", "+150%", "▲ Peak $3.00", "View on CoinGecko", "Powered by CoinGecko API"]) {
       expect(text).toContain(s);
     }
     const c = host.shadowRoot!.querySelector(".card")!;
@@ -209,7 +209,7 @@ describe("content script", () => {
       ok: true,
       pool: { poolAddress: "P", name: "$WIF / SOL", dex: null, tokenAddress: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", priceUsd: 1, liquidityUsd: 1, poolCreatedAt: null },
       confidence: "high", ambiguous: false, alternatives: [], sinceTweet: null, sinceTweetError: "CoinGecko 429 on price history",
-      imageUrl: null, attribution: "Data by CoinGecko API",
+      imageUrl: null, attribution: "Powered by CoinGecko API",
     }));
     const art = document.createElement("article");
     art.innerHTML = '<time datetime="2026-12-05T10:02:00.000Z"></time><div lang="en"><a href="/x">$NOLOGO</a></div>';
@@ -255,7 +255,7 @@ describe("content script", () => {
     send.mockImplementationOnce(async () => ({
       ok: true,
       pool: { poolAddress: "P", name: "PEPE2 / SOL", dex: null, tokenAddress: "Mint1111111111111111111111111111111111111", priceUsd: 2, liquidityUsd: 1, poolCreatedAt: null },
-      confidence: "high", ambiguous: false, alternatives: [], attribution: "Data by CoinGecko API",
+      confidence: "high", ambiguous: false, alternatives: [], attribution: "Powered by CoinGecko API",
       timeline: { poolCreatedAt: null, total: 5, thisRank: 5, first: [e(1, "early_anon", "1", 30, 0.1, 1900, null), e(2, "mid", "2", 90, 0.5, 300, 400), e(3, "x", "3", 120, 1, 100, 900), e(4, "y", "4", 150, 1.5, 33, 1400), e(5, "big_kol", "5", 180, 1.9, 5, 1800)] },
     }));
     const art = document.createElement("article");
@@ -279,7 +279,7 @@ describe("content script", () => {
     send.mockImplementationOnce(async () => ({
       ok: true,
       pool: { poolAddress: "P", name: "FRT / SOL", dex: null, tokenAddress: "Mint1111111111111111111111111111111111111", priceUsd: 2, liquidityUsd: 1, poolCreatedAt: null },
-      confidence: "high", ambiguous: false, alternatives: [], attribution: "Data by CoinGecko API",
+      confidence: "high", ambiguous: false, alternatives: [], attribution: "Powered by CoinGecko API",
       frontRun: {
         status: "sold_into_call", handle: "big_kol", wallet: "W", sourceUrl: "https://example.com/proof",
         boughtBeforeUsd: 5000, soldAfterUsd: 9000,
@@ -312,7 +312,7 @@ describe("content script", () => {
     send.mockImplementationOnce(async () => ({
       ok: true,
       pool: { poolAddress: "P", name: "OLD / SOL", dex: null, tokenAddress: "Mint1111111111111111111111111111111111111", priceUsd: 2, liquidityUsd: 1, poolCreatedAt: "2023-01-01T00:00:00Z" },
-      confidence: "high", ambiguous: false, alternatives: [], attribution: "Data by CoinGecko API",
+      confidence: "high", ambiguous: false, alternatives: [], attribution: "Powered by CoinGecko API",
       timeline: {
         poolCreatedAt: "2023-01-01T00:00:00Z", total: 3, thisRank: 3,
         first: [e(1, "shill_bot", "1", "2025-12-05T08:00:00Z", 1500000, ["reply", "6 cashtags"]), e(2, "real_one", "2", "2025-12-05T10:00:00Z", 1500120, []), e(3, "me", "3", "2025-12-05T11:00:00Z", 1500180, ["copy-paste text"])],
@@ -344,7 +344,7 @@ describe("content script", () => {
     const answer = (sym: string, delay: number) => async () => {
       await new Promise((r) => setTimeout(r, delay));
       return { ok: true, pool: { poolAddress: "P", name: `${sym} / SOL`, dex: null, tokenAddress: "Mint1111111111111111111111111111111111111", priceUsd: 1, liquidityUsd: 1, poolCreatedAt: null },
-        confidence: "high", ambiguous: false, alternatives: [], attribution: "Data by CoinGecko API" };
+        confidence: "high", ambiguous: false, alternatives: [], attribution: "Powered by CoinGecko API" };
     };
     send.mockImplementationOnce(answer("SLOWA", 150)).mockImplementationOnce(answer("FASTB", 10));
     const a = document.createElement("article");
@@ -368,7 +368,7 @@ describe("content script", () => {
     send.mockImplementationOnce(async () => ({
       ok: true,
       pool: { poolAddress: "P", name: "LOW / SOL", dex: null, tokenAddress: "Mint1111111111111111111111111111111111111", priceUsd: 2, liquidityUsd: 1, poolCreatedAt: null },
-      confidence: "high", ambiguous: false, alternatives: [], attribution: "Data by CoinGecko API",
+      confidence: "high", ambiguous: false, alternatives: [], attribution: "Powered by CoinGecko API",
       timeline: { poolCreatedAt: null, total: 2, thisRank: 2, first: [], credibleTotal: 2, thisCredibleRank: 2, thisFlags: [],
         credible: [
           { rank: 1, handle: "checked", tweetId: "1", tweetedAt: "2026-12-05T10:00:00Z", priceAtTweet: 1, minutesAfterPool: 30, changeSinceCallPct: 100, vsFirstCallPct: null, flags: [], verified: true },
@@ -469,7 +469,7 @@ describe("content script", () => {
   it("labels every pill of the same token in a tweet, and shows ? for an unverified match", async () => {
     const send = (globalThis as any).chrome.runtime.sendMessage;
     const card = (ambiguous: boolean) => ({
-      ok: true, ambiguous, alternatives: [], confidence: ambiguous ? "low" : "high", attribution: "Data by CoinGecko API",
+      ok: true, ambiguous, alternatives: [], confidence: ambiguous ? "low" : "high", attribution: "Powered by CoinGecko API",
       pool: { poolAddress: "P", name: "SUZY / SOL", dex: null, tokenAddress: "HLXa8TgMpY2Q3FCHDRHuYteAgF12H2aeSeweSr72pump", priceUsd: 2.45, liquidityUsd: 1, poolCreatedAt: null },
       sinceTweet: { tweetedAt: "2026-12-05T10:00:00Z", priceAtTweet: 1, candleAt: "2026-12-05T10:00:00Z", changePct: 145, peakSinceTweet: 3, path: [1, 2] },
     });

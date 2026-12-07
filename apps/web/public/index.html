@@ -4,7 +4,7 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Calltrace: trace any Solana memecoin call, right on X</title>
-  <meta name="description" content="A Chrome extension for X. Hover a $ticker or contract address to see price since the tweet, who called it first, front-run indications and exit liquidity. Solana only. Data by CoinGecko API." />
+  <meta name="description" content="A Chrome extension for X. Hover a $ticker or contract address to see price since the tweet, who called it first, front-run indications and exit liquidity. Solana only. Powered by CoinGecko API." />
   <meta property="og:title" content="Calltrace" />
   <meta property="og:description" content="Trace any Solana memecoin call, right on X. Powered by CoinGecko data." />
   <meta name="theme-color" content="#050605" />
@@ -74,18 +74,19 @@
               <div class="mono ct-label">SINCE THIS TWEET</div>
               <div class="ct-big down" id="hc-change" data-count="-99.5" data-suffix="%">−99.5%</div>
             </div>
-            <div class="bars" aria-hidden="true">
+            <svg class="spark" id="hc-chart" viewBox="0 0 300 70" preserveAspectRatio="none" aria-hidden="true" hidden></svg>
+            <div class="bars" id="hc-bars" aria-hidden="true">
               <i style="--h:62"></i><i style="--h:88"></i><i style="--h:100" class="peak"></i><i style="--h:71"></i><i style="--h:52"></i><i style="--h:40"></i><i style="--h:31"></i><i style="--h:22"></i><i style="--h:16"></i><i style="--h:12"></i><i style="--h:9"></i><i style="--h:7"></i><i style="--h:5"></i><i style="--h:4"></i><i style="--h:3"></i><i style="--h:3"></i><i style="--h:2"></i><i style="--h:2"></i><i style="--h:2"></i><i style="--h:1"></i>
             </div>
             <div class="mono axis"><span>TWEET</span><span>NOW</span></div>
             <div class="ct-fr" id="hc-frbox">
               <div class="mono fr-head" id="hc-fr-head">HOLDING BEFORE TWEET</div>
               <p id="hc-fr">@imsheepsol's listed wallet bought <strong>$13.8K</strong> before this tweet and has not sold.</p>
-              <p class="mono fr-note">SOLSCAN EVIDENCE ↗ · INDICATION ONLY, NOT PROOF</p>
+              <p class="mono fr-note" id="hc-fr-note">SOLSCAN EVIDENCE ↗ · INDICATION ONLY, NOT PROOF</p>
             </div>
-            <div class="ct-foot mono"><span class="green">VIEW ON COINGECKO ↗</span><span>DATA BY COINGECKO API</span></div>
+            <div class="ct-foot mono"><span class="green">VIEW ON COINGECKO ↗</span><a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">POWERED BY COINGECKO API</a></div>
           </article>
-          <p class="mono caption">[ ILLUSTRATION · CHART SHAPE IS SCHEMATIC ]</p>
+          <p class="mono caption" id="hc-caption">[ ILLUSTRATION · CHART SHAPE IS SCHEMATIC ]</p>
         </div>
       </div>
     </section>
@@ -181,7 +182,7 @@
           <div class="stats">
             <div class="stat reveal">
               <div class="stat-num" id="case-bought" data-count="13.8" data-prefix="$" data-suffix="K">$13.8K</div>
-              <p class="mono">BOUGHT BY THE CALLER'S LISTED WALLET BEFORE THE TWEET</p>
+              <p class="mono" id="case-bought-label">BOUGHT BY THE CALLER'S LISTED WALLET BEFORE THE TWEET</p>
             </div>
             <div class="stat reveal">
               <div class="stat-num down" id="case-change" data-count="-99.5" data-suffix="%">−99.5%</div>
@@ -191,8 +192,8 @@
           <p class="mono case-links" id="case-links"></p>
         </div>
         <div class="case-progress" id="case-progress" hidden><i></i></div>
-        <p class="case-note">Two tiers: "Sold into call" (bought before the tweet, sold within hours after) and "Holding before tweet" (bought before, did not sell into the call). Every trade links to Solscan, so you can check it yourself. A wallet match is an indication, not proof of intent.</p>
-        <p class="mono muted case-attr">Prices and trades: <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Data by CoinGecko API</a></p>
+        <p class="case-note">Wins and warnings, all from real recorded calls: "Called early" is a call that went up since the tweet (author confirmed on X). Front-run indications come in two tiers: "Sold into call" (bought before the tweet, sold within hours after) and "Holding before tweet" (bought before, did not sell into the call). Every trade links to Solscan, so you can check it yourself. A wallet match is an indication, not proof of intent.</p>
+        <p class="mono muted case-attr">Prices and trades: <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Powered by CoinGecko API</a></p>
       </div>
     </section>
 
@@ -253,7 +254,7 @@
         <p class="muted">Trace any Solana memecoin call, right on X.</p>
       </div>
       <div class="foot-right">
-        <a class="mono attribution" href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">DATA BY COINGECKO API ↗</a>
+        <a class="mono attribution" href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">POWERED BY COINGECKO API ↗</a>
         <p class="mono muted">NOT FINANCIAL ADVICE · FRONT-RUN FLAGS ARE INDICATIONS, NOT PROOF</p>
         <p class="mono muted">© 2026 CALLTRACE</p>
       </div>

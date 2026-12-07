@@ -4,7 +4,7 @@
 import { age, shortDate, usd } from "./format";
 import type { CallLog, ExitLiquidity, FromLaunch, FrontRunCheck, PoolSummary, SinceTweet, Timeline, TimelineEntry, TokenSafety, FirstBuyers } from "./types";
 
-export const ATTRIBUTION = "Data by CoinGecko API";
+export const ATTRIBUTION = "Powered by CoinGecko API";
 
 export function escapeHtml(s: string) {
   return s.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
@@ -605,5 +605,5 @@ export function callLogHtml(log: CallLog, pinned: boolean): string {
 }
 
 export function footHtml(url: string | undefined): string {
-  return `<div class="foot">${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener">View on CoinGecko ↗</a>` : "<span></span>"}<span class="attr">${ATTRIBUTION}</span></div>`;
+  return `<div class="foot">${url ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener">View on CoinGecko ↗</a>` : "<span></span>"}<a class="attr" href="https://www.coingecko.com/en/api?utm_source=calltrace&utm_medium=referral" target="_blank" rel="noopener">${ATTRIBUTION}</a></div>`;
 }

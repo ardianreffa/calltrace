@@ -65,30 +65,77 @@ function link(href, text) {
   return a;
 }
 
+// Real price line from the case's CoinGecko OHLCV path (tweet price first, now last).
+const SVG = "http://www.w3.org/2000/svg";
+function drawChart(path, up) {
+  const svg = $("hc-chart"), bars = $("hc-bars"), cap = $("hc-caption");
+  const pts = Array.isArray(path) ? path.filter((v) => typeof v === "number" && Number.isFinite(v) && v > 0) : [];
+  if (pts.length < 2) {
+    svg.setAttribute("hidden", ""); bars.hidden = false;
+    cap.textContent = "[ ILLUSTRATION · CHART SHAPE IS SCHEMATIC ]";
+    return;
+  }
+  const W = 300, Ht = 70, pad = 4;
+  const lo = Math.min(...pts), hi = Math.max(...pts), span = hi - lo || hi || 1;
+  const x = (k) => (k / (pts.length - 1)) * W;
+  const y = (v) => pad + (1 - (v - lo) / span) * (Ht - 2 * pad);
+  const d = pts.map((v, k) => `${x(k).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
+  const el = (name, attrs) => { const e = document.createElementNS(SVG, name); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
+  svg.replaceChildren(
+    el("polygon", { class: "area", points: `0,${Ht} ${d} ${W},${Ht}` }),
+    el("line", { class: "base", x1: 0, x2: W, y1: y(pts[0]).toFixed(1), y2: y(pts[0]).toFixed(1) }),
+    el("polyline", { class: "line", points: d }),
+  );
+  svg.classList.toggle("down", !up);
+  svg.removeAttribute("hidden"); bars.hidden = true;
+  cap.textContent = "[ REAL PRICE SINCE THE TWEET · POWERED BY COINGECKO API ]";
+}
+
 function render(c, i, n) {
   const sym = String(c.symbol || "?").slice(0, 16).toUpperCase();
-  const bought = usdShort(c.boughtBeforeUsd);
+  const win = c.kind === "win";
   $("case-handle").textContent = `@${c.handle}`;
   $("case-symbol").textContent = `$${sym}`;
-  setNum($("case-bought"), bought.n, "$", bought.s);
   setChange($("case-change"), c.changePct);
   const links = $("case-links");
   links.replaceChildren();
   if (TWEET_RE.test(c.tweetId || "")) links.append(link(`https://x.com/${c.handle}/status/${c.tweetId}`, "VIEW THE TWEET ↗"));
-  if (TX_RE.test(c.evidenceTx || "")) links.append(link(`https://solscan.io/tx/${c.evidenceTx}`, "SOLSCAN EVIDENCE ↗"));
+  if (!win && TX_RE.test(c.evidenceTx || "")) links.append(link(`https://solscan.io/tx/${c.evidenceTx}`, "SOLSCAN EVIDENCE ↗"));
   $("case-pos").textContent = `${i + 1} / ${n}`;
   // The hero card mirrors the same case.
   $("hc-symbol").textContent = `$${sym}`;
   $("hc-logo").textContent = sym[0] || "?";
   $("hc-meta").textContent = `CALLED BY @${c.handle.toUpperCase()}`;
   setChange($("hc-change"), c.changePct);
+  drawChart(c.path, typeof c.changePct === "number" ? c.changePct >= 0 : true);
+  const status = $("case-status"), box = $("hc-frbox");
+  if (win) {
+    // A call that went up: first stat is the peak since the tweet.
+    const peak = typeof c.peakPct === "number" && Number.isFinite(c.peakPct) ? c.peakPct : c.changePct;
+    setChange($("case-bought"), peak);
+    $("case-bought-label").textContent = "PEAK SINCE THE TWEET";
+    status.textContent = "CALLED EARLY";
+    status.classList.toggle("sold", false); status.classList.toggle("win", true);
+    box.classList.toggle("sold", false); box.classList.toggle("win", true);
+    $("hc-fr-head").textContent = "▲ CALLED EARLY";
+    const strong = document.createElement("strong");
+    strong.textContent = `${c.changePct > 0 ? "+" : ""}${c.changePct.toFixed(1)}%`;
+    $("hc-fr").replaceChildren(`$${sym} is `, strong, ` since @${c.handle}'s tweet.`);
+    $("hc-fr-note").textContent = "REAL RECORDED CALL · AUTHOR CONFIRMED ON X";
+    return;
+  }
+  const bought = usdShort(c.boughtBeforeUsd);
+  setNum($("case-bought"), bought.n, "$", bought.s);
+  $("case-bought-label").textContent = "BOUGHT BY THE CALLER'S LISTED WALLET BEFORE THE TWEET";
+  status.classList.toggle("win", false); box.classList.toggle("win", false);
+  $("hc-fr-note").textContent = "SOLSCAN EVIDENCE ↗ · INDICATION ONLY, NOT PROOF";
   // Two tiers: sold within hours after the tweet (red) or holding before it (yellow).
   const sold = c.status === "sold_into_call";
   const label = sold ? "SOLD INTO CALL" : "HOLDING BEFORE TWEET";
-  $("case-status").textContent = label;
-  $("case-status").classList.toggle("sold", sold);
+  status.textContent = label;
+  status.classList.toggle("sold", sold);
   $("hc-fr-head").textContent = sold ? "▲ SOLD INTO CALL" : label;
-  $("hc-frbox").classList.toggle("sold", sold);
+  box.classList.toggle("sold", sold);
   const strong = document.createElement("strong");
   strong.textContent = `$${bought.n.toFixed(1)}${bought.s}`;
   if (sold && c.soldAfterUsd > 0) {
@@ -107,7 +154,7 @@ async function startCases() {
     const res = await fetch(`${API}/cases`, { mode: "cors" });
     if (res.ok) {
       const body = await res.json();
-      const live = (body.cases || []).filter((c) => HANDLE_RE.test(c.handle || "") && c.symbol && c.boughtBeforeUsd > 0);
+      const live = (body.cases || []).filter((c) => HANDLE_RE.test(c.handle || "") && c.symbol && (c.kind === "win" ? typeof c.changePct === "number" : c.boughtBeforeUsd > 0));
       if (live.length) { cases = live; $("case-live").hidden = false; }
     }
   } catch { /* keep the fallback */ }

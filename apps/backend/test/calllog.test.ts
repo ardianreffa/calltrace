@@ -122,3 +122,22 @@ describe("GET /resolve input", () => {
     expect(calls).toHaveLength(0);
   });
 });
+
+describe("GET /cases winners", () => {
+  it("adds real winning calls (first call per token, author confirmed by X) next to front-run indications", async () => {
+    const store = new MemoryStore();
+    const recent = new Date(Date.now() - 2 * 86_400_000).toISOString();
+    const earlier = new Date(Date.now() - 3 * 86_400_000).toISOString();
+    await store.upsertCall(call("2000000000000000001", "TokW", recent, { handle: "late", priceAtTweet: 2 }));
+    await store.upsertCall(call("2000000000000000002", "TokW", earlier, { handle: "early", priceAtTweet: 1 }));
+    await store.upsertCall(call("2000000000000000003", "TokL", recent, { handle: "loser", priceAtTweet: 1 }));
+    await store.upsertCall(call("2000000000000000004", "TokF", recent, { handle: "faker", priceAtTweet: 1 }));
+    const pool = (t: string, price: string) => ({ attributes: { address: `pool_${t}`, name: `${t.toUpperCase()} / SOL`, base_token_price_usd: price }, relationships: { base_token: { data: { id: `solana_${t}` } } } });
+    const { client } = fakeClient({ "/onchain/networks/solana/pools/multi/": { data: [pool("TokW", "3"), pool("TokL", "0.5"), pool("TokF", "9")] } });
+    // faker's tweet was written by someone else, so it never shows.
+    const app = createApp(() => client, store, fakeX({ "2000000000000000002": "early", "2000000000000000004": "someone_else" }));
+    const body = await (await app.request("/cases")).json();
+    expect(body.cases.map((c: any) => [c.kind, c.handle, Math.round(c.changePct)])).toEqual([["win", "early", 200]]);
+    expect(body.cases[0]).toMatchObject({ status: "called_early", boughtBeforeUsd: 0, path: [] });
+  });
+});

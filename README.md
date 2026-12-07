@@ -4,7 +4,7 @@
 
 Calltrace is a Chrome extension for X. Hover a `$ticker` or a Solana contract address in any tweet and see what happened since that tweet: the price change, the market cap at the call, the peak after it, whether the caller's public wallet bought before tweeting, and how many of the people who bought after the call are now at a loss. Who called it first, who called the top, and who became exit liquidity.
 
-Built for **Long Tail: A Solana Hackathon** (CoinGecko API x Superteam), Consumer track. **Data by CoinGecko API.**
+Built for **Long Tail: A Solana Hackathon** (CoinGecko API x Superteam), Consumer track. **Powered by CoinGecko API.**
 
 - **Live demo:** https://calltrace-web.vercel.app (landing page with the extension download)
 - **Download:** [calltrace-extension.zip](https://calltrace-web.vercel.app/calltrace-extension.zip)
@@ -60,7 +60,7 @@ Every number on screen comes from the CoinGecko API (Pro, on-chain endpoints), c
 | First buyers, launch price, exit liquidity | `/onchain/networks/solana/pools/{pool}/trades`, `/trades/range` |
 | Live prices for the side panel and Call Log | `/onchain/networks/solana/pools/multi/{addresses}` |
 
-Responses are cached per endpoint (20 seconds to 24 hours) and every part of the card has its own deadline, so a slow call shows "still loading" instead of breaking the card. Every screen that shows data says **Data by CoinGecko API**.
+Responses are cached per endpoint (20 seconds to 24 hours) and every part of the card has its own deadline, so a slow call shows "still loading" instead of breaking the card. Every screen that shows data says **Powered by CoinGecko API**.
 
 ## How Solana is used
 

@@ -28,7 +28,7 @@ describe("GET /resolve", () => {
     expect(body.ambiguous).toBe(false);
     // The pump.fun copycat "wif" has dust liquidity: not offered as an alternative.
     expect(body.alternatives.map((p: any) => p.tokenAddress)).not.toContain("CaPnzdWpN7NJyEAZV2umZd1Pp5xfEbqMYxRwJaL7pump");
-    expect(body.attribution).toBe("Data by CoinGecko API");
+    expect(body.attribution).toBe("Powered by CoinGecko API");
   });
 
   it("without a listing, skips thin or brand-new pools and flags low confidence", async () => {
