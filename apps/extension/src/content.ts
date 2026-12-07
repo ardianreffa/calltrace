@@ -1,6 +1,7 @@
 // Content script on x.com: marks cashtags / contract addresses and shows a hover card.
 import { extractAddresses, extractCashtags, pickTweetCa } from "./extract";
 import { shortDate } from "./format";
+import { tokenCardHtml, wireCardBody, showFlash } from "./render";
 import { CARD_CSS, pct, badgesHtml, callLogChipText, callLogHtml, brandHtml, callersHtml, chartHtml, detailsToggleHtml, earlierHtml, escapeHtml, exitLiquidityHtml, firstBuyersHtml, firstCallerHtml, footHtml, frontRunHtml, heroHtml, messageHtml, poolHtml, safetyHtml, statsHtml, tokenHtml } from "./card";
 import type { CallLogResult, PillResult, ResolveResult, SightingItem, SubmitResult, TweetSignals } from "./types";
 
@@ -274,29 +275,8 @@ async function showCard(q: string, anchor: Element, refresh = false, flash = "")
     return;
   }
   const p = res.pool;
-  const symbol = escapeHtml(p.name.split(" / ")[0] ?? p.name);
-  const tl = res.timeline ?? null;
   const st = res.sinceTweet ?? null;
-  // First view = the 3-second decision. Everything else sits under "Details", which remembers
-  // whether the user left it open.
-  card.innerHTML = `
-    <div class="top"><div class="glow"></div>${brandHtml(pinned)}${tokenHtml(p, symbol, res.imageUrl ?? null)}
-      ${res.ambiguous ? `<div class="amb">Unverified match. Other tokens use this ticker: ${res.alternatives.map((a) => escapeHtml(a.name)).join(", ") || "none listed"}</div>` : ""}
-    </div>
-    ${heroHtml(st, res.sinceTweetError ?? (t === undefined ? "tweet time not found on the page" : null), badgesHtml(tl, res.frontRun ?? null, res.frontRunError ?? null, res.fromLaunch ?? null), meta.handle)}
-    ${statsHtml(p)}
-    ${firstCallerHtml(tl, res.launchedAt ?? p.poolCreatedAt, res.frontRun ?? null)}
-    ${detailsToggleHtml(detailsOpen)}
-    <div class="details">
-      ${st ? chartHtml(st.path ?? [], st.peakSinceTweet) : ""}
-      ${exitLiquidityHtml(res.exitLiquidity ?? null, res.exitLiquidityError ?? null, res.frontRun ?? null)}
-      ${callersHtml(tl, res.timelineError ?? null, res.recordSkipped ?? null).replace(/<\/div>$/, `${earlierHtml()}</div>`)}
-      ${firstBuyersHtml(res.firstBuyers ?? null, res.firstBuyersError ?? null)}
-      ${frontRunHtml(res.frontRun ?? null)}
-      ${safetyHtml(res.safety ?? null)}
-      ${poolHtml(p, res.launchedAt ?? null)}
-    </div>
-    ${footHtml(res.coingeckoUrl)}`;
+  card.innerHTML = tokenCardHtml(res, { pinned, detailsOpen, who: meta.handle, tweetTimeKnown: t !== undefined });
   card.classList.toggle("expanded", detailsOpen);
   // The hover has the full answer: give the pill its label (and the exit share) right away.
   const ex = res.exitLiquidity ?? null;
@@ -308,34 +288,12 @@ async function showCard(q: string, anchor: Element, refresh = false, flash = "")
   // A pending "Add the tweet" result lives in Details: open it so the user sees it.
   if (flash && !detailsOpen) setDetails(true);
   wirePin();
-  card.querySelector<HTMLImageElement>("img.logo")?.addEventListener("error", (e) => {
-    const img = e.currentTarget as HTMLImageElement;
-    const span = document.createElement("span");
-    span.className = "logo fallback";
-    span.textContent = img.dataset.initial ?? "?";
-    img.replaceWith(span);
+  wireCardBody(card, p.tokenAddress, {
+    refresh: (note) => { resolved.clear(); pinCard(); showCard(q, anchor, true, note); },
+    layout: () => placeCard(lastAnchor ?? card),
   });
-  wireEarlierForm(p.tokenAddress, (note) => { resolved.clear(); pinCard(); showCard(q, anchor, true, note); });
-  if (flash) {
-    const box = card.querySelector<HTMLDetailsElement>(".earlier");
-    const m = card.querySelector<HTMLElement>(".earlier .msg");
-    if (box && m) { box.open = true; m.textContent = flash; m.className = "msg ok"; }
-  }
+  if (flash) showFlash(card, flash);
   placeCard(anchor);
-  card.querySelector<HTMLButtonElement>(".copyca")?.addEventListener("click", async (e) => {
-    const b = e.currentTarget as HTMLButtonElement;
-    try { await navigator.clipboard.writeText(p.tokenAddress); b.textContent = "Copied"; } catch { b.textContent = "Copy failed"; }
-  });
-  const caEl = card.querySelector<HTMLElement>(".ca");
-  caEl?.addEventListener("click", async () => {
-    const btn = caEl.querySelector<HTMLElement>(".copy")!;
-    try {
-      await navigator.clipboard.writeText(p.tokenAddress);
-      btn.textContent = "copied";
-    } catch {
-      btn.textContent = "copy failed";
-    }
-  });
 }
 
 // Token logo from CoinGecko, or a circle with the first letter when there is none or it fails to load.
@@ -352,32 +310,6 @@ const YOUNG_POOL_MINS = 30 * 1440;
 // and the raw first mention when a filtered post came before them.
 
 // "Someone called this earlier?": paste a tweet link; the backend checks it on X (oEmbed).
-
-function wireEarlierForm(token: string, refresh: (note: string) => void) {
-  const form = card.querySelector<HTMLFormElement>(".earlier form");
-  const msg = card.querySelector<HTMLElement>(".earlier .msg");
-  card.querySelector(".earlier")?.addEventListener("toggle", () => placeCard(lastAnchor ?? card));
-  form?.addEventListener("submit", async (e) => {
-    e.preventDefault();
-    e.stopPropagation();
-    const url = (form.elements.namedItem("url") as HTMLInputElement).value.trim();
-    if (!url || !msg) return;
-    msg.textContent = "Checking the tweet on X…";
-    let r: SubmitResult;
-    try {
-      r = (await chrome.runtime.sendMessage({ type: "submit", url, token })) ?? { ok: false, error: "no answer" };
-    } catch (err) {
-      r = { ok: false, error: `${String(err)} (refresh this tab)` };
-    }
-    if (!r.ok) { msg.textContent = `Not added: ${r.error}`; return; }
-    const done = r.alreadyRecorded
-      ? `@${r.handle}'s tweet (${shortDate(r.tweetedAt)}) was already in the list. Now confirmed ✓`
-      : `Added @${r.handle} (${shortDate(r.tweetedAt)}) ✓`;
-    msg.textContent = `${done}. Updating…`;
-    setTimeout(() => refresh(done), 600);
-  });
-}
-
 
 // Front-run check for the tweet's author. Worded as an indication, always with evidence links.
 
@@ -454,6 +386,7 @@ function pill(q: string): HTMLElement {
   const open = (e: Event) => {
     e.preventDefault();
     e.stopPropagation();
+    if (viewMode === "sidebar") { sidebarPick(q, el, e.type === "click"); return; }
     clearTimeout(hideTimer);
     const same = lastAnchor === el && card.classList.contains("open");
     if (e.type === "click") pinCard();
@@ -464,8 +397,48 @@ function pill(q: string): HTMLElement {
   };
   el.addEventListener("mouseenter", open);
   el.addEventListener("click", open);
-  el.addEventListener("mouseleave", hideCard);
+  el.addEventListener("mouseleave", () => { clearTimeout(panelDwell); hideCard(); });
   return el;
+}
+
+// Card view: "hover" = the floating card (default), "sidebar" = Chrome's side panel. Chosen in
+// the popup; read live. In Sidebar mode a hover (after a short dwell) or a click updates the
+// panel, and a click also opens it.
+let viewMode: "hover" | "sidebar" = "hover";
+try {
+  chrome.storage?.local?.get?.({ view: "hover" })?.then?.((v: { view?: string }) => { viewMode = v.view === "sidebar" ? "sidebar" : "hover"; })?.catch?.(() => {});
+  chrome.storage?.onChanged?.addListener?.((changes: Record<string, { newValue?: unknown }>) => {
+    if ("view" in changes) { viewMode = changes.view.newValue === "sidebar" ? "sidebar" : "hover"; if (viewMode === "sidebar") closeCard(); }
+  });
+} catch { /* storage unavailable: hover mode */ }
+
+let panelDwell: ReturnType<typeof setTimeout> | undefined;
+let panelPill: Element | null = null;
+
+function openPanel(onFail: () => void) {
+  // Must run inside the click (a user gesture), before any await.
+  try {
+    if (!extensionAlive()) return onFail();
+    chrome.runtime.sendMessage({ type: "panel:open" })
+      .then((r: { ok?: boolean } | undefined) => { if (!r?.ok) onFail(); })
+      .catch(onFail);
+  } catch { onFail(); }
+}
+
+function sidebarPick(q: string, el: HTMLElement, click: boolean) {
+  clearTimeout(panelDwell);
+  if (click) openPanel(() => { pinCard(); void showCard(q, el); }); // no side panel here: floating card instead
+  const send = async () => {
+    if (panelPill === el && !click) return;
+    panelPill = el;
+    document.querySelectorAll("[data-ct-active]").forEach((p) => p.removeAttribute("data-ct-active"));
+    el.dataset.ctActive = "1";
+    const caInfo = q.startsWith("$") ? tweetCaInfo(el) : { multi: false };
+    const meta: TweetMeta = { ...tweetMeta(el), ...(caInfo.ca ? { ca: caInfo.ca } : {}), ...(caInfo.multi ? { multiCa: true } : {}) };
+    const signals = meta.tweetId ? await tweetSignals(el) : {};
+    try { if (extensionAlive()) await chrome.storage.local.set({ panelReq: { kind: "token", at: Date.now(), q, meta, signals } }); } catch { /* reloaded */ }
+  };
+  if (click) void send(); else panelDwell = setTimeout(() => void send(), 250);
 }
 
 // Pill label: "TRACE · −92% · 87% at loss", so the tweet tells its story without a hover. Loaded
@@ -495,13 +468,15 @@ function paintPill(el: HTMLElement, l: PillLabel) {
     return span;
   };
   if (l.changePct === null || !Number.isFinite(l.changePct)) {
-    if (!l.ambiguous) return;
+    if (!l.ambiguous) { label?.remove(); return; }
     label ??= make();
+    delete label.dataset.loading;
     label.innerHTML = `<span style="opacity:.5">·</span> <span style="color:#F5B83D">?</span>`;
     el.title = "Calltrace: several tokens use this ticker and the tweet has no contract address. Hover to see the best match.";
     return;
   }
   label ??= make();
+  delete label.dataset.loading;
   const c = l.changePct;
   const color = c < 0 ? "#FF8A75" : "#A6E05A";
   const loss = l.atLossPct !== null && l.atLossPct !== undefined ? ` · ${l.atLossPct}% at loss` : "";
@@ -530,21 +505,42 @@ function pillKey(el: HTMLElement): string | undefined {
   return `${q.toLowerCase()}|${meta.tweetId}|${info.ca ?? (info.multi ? "multi" : "")}|${meta.handle ?? ""}`;
 }
 
+// While a label loads, the pill shows a dim "· …" so it is clear the number is on its way.
+function markLoading(key: string) {
+  for (const el of pillsFor(key)) {
+    if (el.querySelector("[data-ct-label]")) continue;
+    const span = document.createElement("span");
+    span.dataset.ctLabel = "1";
+    span.dataset.loading = "1";
+    span.innerHTML = '<span style="opacity:.35">· …</span>';
+    el.append(span);
+  }
+}
+
+function clearLoading(key: string) {
+  for (const el of pillsFor(key)) el.querySelector('[data-ct-label][data-loading]')?.remove();
+}
+
 function queuePill(key: string) {
+  markLoading(key);
   if (pillQueued.has(key)) return;
   pillQueued.add(key);
   pillQueue.push(key);
 }
 
+// Four lookups at a time: a tweet listing 15 tickers fills in a few seconds, well under the
+// backend's per-minute pill limit.
+const PILL_PARALLEL = 4;
+
 function retryPill(key: string) {
   const n = (pillTries.get(key) ?? 0) + 1;
   pillTries.set(key, n);
-  if (n >= PILL_MAX_TRIES) return;
+  if (n >= PILL_MAX_TRIES) { clearLoading(key); return; }
   setTimeout(() => { queuePill(key); pumpPills(); }, PILL_RETRY_MS * n);
 }
 
 function pumpPills() {
-  while (pillBusy < 2 && pillQueue.length && Date.now() >= pillPausedUntil) {
+  while (pillBusy < PILL_PARALLEL && pillQueue.length && Date.now() >= pillPausedUntil) {
     const key = pillQueue.shift()!;
     pillQueued.delete(key);
     const known = pillLabels.get(key);
@@ -840,7 +836,16 @@ function scanProfile() {
     "display:none;width:fit-content;align-items:center;gap:6px;margin:8px 0 2px;padding:3px 8px 3px 3px;border-radius:6px;" +
     "background:#050605;border:1px solid rgba(141,198,63,.6);box-shadow:0 0 12px rgba(141,198,63,.3);color:#fff;cursor:pointer;user-select:none;" +
     "font:500 10.5px/16px 'CT JetBrains Mono','JetBrains Mono',ui-monospace,Menlo,monospace;letter-spacing:.06em";
-  chip.addEventListener("click", (e) => { e.preventDefault(); e.stopPropagation(); void showCallLog(prof.handle, chip); });
+  chip.addEventListener("click", (e) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (viewMode === "sidebar") {
+      openPanel(() => void showCallLog(prof.handle, chip));
+      try { void chrome.storage.local.set({ panelReq: { kind: "calllog", at: Date.now(), handle: prof.handle } }); } catch { /* reloaded */ }
+      return;
+    }
+    void showCallLog(prof.handle, chip);
+  });
   prof.anchor.after(chip);
   void loadCallLog(prof.handle).then((r) => {
     stats.callLog = r.ok ? `@${prof.handle}: ${r.count} call(s)` : `@${prof.handle}: ${r.error}`;

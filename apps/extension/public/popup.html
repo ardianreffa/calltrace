@@ -41,6 +41,14 @@
       button{margin-top:8px;width:100%;padding:8px 0;border:1px solid rgba(141,198,63,.4);border-radius:6px;background:rgba(141,198,63,.07);color:var(--g);font:500 10px var(--mono);letter-spacing:.08em;text-transform:uppercase;cursor:pointer}
       button:hover{background:rgba(141,198,63,.15);border-color:var(--g)}
       button:focus{outline:none} button:focus-visible{outline:2px solid var(--g);outline-offset:2px}
+      .seg{display:flex;gap:6px;margin-top:8px}
+      .seg label{flex:1;cursor:pointer}
+      .seg input{position:absolute;opacity:0;pointer-events:none}
+      .seg span{display:block;text-align:center;padding:7px 0;border:1px solid rgba(255,255,255,.22);border-radius:6px;font:500 10px var(--mono);letter-spacing:.08em;text-transform:uppercase;color:rgba(255,255,255,.75)}
+      .seg input:checked+span{border-color:var(--g2);background:rgba(141,198,63,.15);color:var(--g)}
+      .seg input:focus-visible+span{outline:2px solid var(--g);outline-offset:2px}
+      .hint{display:block;margin-top:6px;font-size:11px;color:rgba(255,255,255,.58)}
+      button[hidden]{display:none}
       pre{margin:8px 0 0;white-space:pre-wrap;word-break:break-all;font:400 10px/1.4 var(--mono);color:rgba(255,255,255,.75);max-height:240px;overflow:auto}
       pre:empty{display:none}
       .foot{position:relative;display:flex;justify-content:space-between;align-items:center;margin:16px -16px 0;padding:11px 16px 12px;border-top:1px solid rgba(255,255,255,.1)}
@@ -60,7 +68,17 @@
 
       <div class="sec">
         <div class="hd mono">How to use</div>
-        <div class="how">On X, hover the <span class="pill">◎ TRACE</span> pill next to a $cashtag or contract address. Drag the card by its top handle; click the pin to keep it open.</div>
+        <div class="how">On X, hover the <span class="pill">◎ TRACE</span> pill next to a $cashtag or contract address. Drag the card by its header; click the pill or the pin to keep it open. Prefer a docked view? Pick Sidebar below.</div>
+      </div>
+
+      <div class="sec">
+        <div class="hd mono">Card view</div>
+        <div class="seg" role="radiogroup" aria-label="Card view">
+          <label><input type="radio" name="view" value="hover" checked /><span>Hover card</span></label>
+          <label><input type="radio" name="view" value="sidebar" /><span>Sidebar</span></label>
+        </div>
+        <small class="hint" id="viewHint">The card floats next to the pill you hover.</small>
+        <button id="openPanel" type="button" hidden>Open sidebar</button>
       </div>
 
       <div class="sec">

@@ -257,7 +257,7 @@ export function storyHtml(st: SinceTweet): string {
 // Whose tweet the number is measured from, and when: the same ticker shows a different number on
 // every tweet because each tweet has its own start price.
 function sinceLabel(who: string | undefined, tweetedAt?: string): string {
-  const w = who ? `@${escapeHtml(who)}'s tweet` : "this tweet";
+  const w = who ? `@${escapeHtml(who)}` : "this tweet";
   if (!tweetedAt) return `Since ${w}`;
   const ms = Date.parse(tweetedAt);
   const recent = Date.now() - ms < 24 * 3600_000;

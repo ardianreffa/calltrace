@@ -10,7 +10,7 @@ const debug = process.env.CALLTRACE_DEBUG ? process.env.CALLTRACE_DEBUG === "1" 
 mkdirSync("dist", { recursive: true });
 
 await build({
-  entryPoints: { content: "src/content.ts", background: "src/background.ts", popup: "src/popup.ts" },
+  entryPoints: { content: "src/content.ts", background: "src/background.ts", popup: "src/popup.ts", sidepanel: "src/sidepanel.ts" },
   bundle: true,
   format: "esm",
   target: "chrome120",

@@ -52,6 +52,15 @@ function resolveParams(msg: ResolveRequest): string {
 }
 
 chrome.runtime.onMessage.addListener((msg: ResolveRequest | SightingsRequest | SubmitRequest | PillRequest | CallLogRequest, _sender, reply: (r: any) => void) => {
+  if ((msg as { type?: string })?.type === "panel:open") {
+    // Sidebar mode: open Chrome's side panel for this tab (needs the click's user gesture, so no
+    // await before this call).
+    const tabId = _sender.tab?.id;
+    const sp = (chrome as any).sidePanel;
+    if (!sp?.open || tabId === undefined) { reply({ ok: false }); return false; }
+    sp.open({ tabId }).then(() => reply({ ok: true })).catch((e: unknown) => reply({ ok: false, error: String(e) }));
+    return true;
+  }
   if (msg?.type === "submit") {
     fetch(`${__CALLTRACE_API__}/submit`, {
       method: "POST",

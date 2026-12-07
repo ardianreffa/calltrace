@@ -146,7 +146,7 @@ export function createApp(
     "/sightings": new RateLimiter(Number(process.env.RL_SIGHTINGS_PER_MIN ?? 40), 60_000),
     "/submit": new RateLimiter(10, 60_000),
     "/calllog": new RateLimiter(Number(process.env.RL_CALLLOG_PER_MIN ?? 30), 60_000),
-    "/pill": new RateLimiter(Number(process.env.RL_PILL_PER_MIN ?? 60), 60_000),
+    "/pill": new RateLimiter(Number(process.env.RL_PILL_PER_MIN ?? 120), 60_000),
     "/cases": new RateLimiter(30, 60_000),
   };
   app.use("*", async (c, next) => {

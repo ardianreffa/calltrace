@@ -60,3 +60,28 @@ async function diagnose() {
   }
 }
 document.getElementById("diagnose")!.addEventListener("click", diagnose);
+
+// Card view: floating hover card or Chrome's side panel. Picking Sidebar opens the panel right
+// away (the popup click is the user gesture Chrome requires).
+const viewHint = document.getElementById("viewHint")!;
+const openBtn = document.getElementById("openPanel") as HTMLButtonElement;
+const radios = [...document.querySelectorAll<HTMLInputElement>('input[name="view"]')];
+const sidePanel = (chrome as any).sidePanel;
+function openSidePanel() {
+  chrome.windows.getCurrent().then((w) => sidePanel?.open?.({ windowId: w.id })).catch(() => {});
+}
+function paintView(view: string) {
+  for (const r of radios) r.checked = r.value === view;
+  viewHint.textContent = view === "sidebar"
+    ? "Hover or click a pill on X: its card shows in Chrome's side panel. Clicking a pill opens the panel."
+    : "The card floats next to the pill you hover.";
+  openBtn.hidden = view !== "sidebar" || !sidePanel?.open;
+}
+chrome.storage.local.get({ view: "hover" }).then((v) => paintView(v.view === "sidebar" ? "sidebar" : "hover"));
+for (const r of radios) r.addEventListener("change", () => {
+  if (!r.checked) return;
+  void chrome.storage.local.set({ view: r.value });
+  paintView(r.value);
+  if (r.value === "sidebar") openSidePanel();
+});
+openBtn.addEventListener("click", openSidePanel);
