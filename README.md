@@ -33,6 +33,7 @@ After installing, open these real tweets and hover the `$ticker` or the TRACE pi
 | A call that worked: `$Suzy` called early, up about 10x since the tweet | https://x.com/Esee06257/status/2128829962237165605 |
 | Front-run indication, **sold into the call**: the caller's wallet bought minutes before the tweet and sold after it (Solscan links in Details) | https://x.com/sh4vwty/status/2127618547975426400 |
 | Front-run indication, **holding before the tweet**: about $13.8K of `$TIGRINO` bought before the call, down 99% since | https://x.com/imsheepsol/status/2101171734749839495 |
+| Several contracts in one tweet: the author marks the copycat ✅ and the real `$Suzy` ❌; Calltrace picks by data (calls seen, liquidity), not by the labels | https://x.com/0xbukkub/status/2129797948846543092 |
 | Call Log on a profile: the chip under the name shows the calls seen, the median result and the front-run count | https://x.com/imsheepsol |
 
 Numbers move with the market; the ones above are from 7 Dec 2026.

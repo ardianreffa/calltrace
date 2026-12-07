@@ -36,6 +36,17 @@ export function tokenCardHtml(res: Ok, opts: { pinned: boolean; detailsOpen: boo
     ${footHtml(res.coingeckoUrl)}`;
 }
 
+// Shows "Copied" on a copy button for 1.5s, then puts its original label (or icon) back.
+export function flashLabel(el: HTMLElement, text: string, ms = 1500) {
+  if (el.dataset.orig === undefined) el.dataset.orig = el.innerHTML;
+  el.textContent = text;
+  clearTimeout(Number(el.dataset.timer));
+  el.dataset.timer = String(setTimeout(() => {
+    if (el.dataset.orig !== undefined) el.innerHTML = el.dataset.orig;
+    delete el.dataset.orig;
+  }, ms));
+}
+
 // Logo fallback, copy buttons and the "Someone called this earlier?" form.
 export function wireCardBody(card: HTMLElement, token: string, hooks: { refresh: (note: string) => void; layout: () => void }) {
   card.querySelector<HTMLImageElement>("img.logo")?.addEventListener("error", (e) => {
@@ -47,13 +58,17 @@ export function wireCardBody(card: HTMLElement, token: string, hooks: { refresh:
   });
   card.querySelector<HTMLButtonElement>(".copyca")?.addEventListener("click", async (e) => {
     const b = e.currentTarget as HTMLButtonElement;
-    try { await navigator.clipboard.writeText(token); b.textContent = "Copied"; } catch { b.textContent = "Copy failed"; }
+    let ok = true;
+    try { await navigator.clipboard.writeText(token); } catch { ok = false; }
+    flashLabel(b, ok ? "Copied" : "Copy failed");
   });
   const caEl = card.querySelector<HTMLElement>(".ca");
   caEl?.addEventListener("click", async () => {
     const btn = caEl.querySelector<HTMLElement>(".copy");
     if (!btn) return;
-    try { await navigator.clipboard.writeText(token); btn.textContent = "copied"; } catch { btn.textContent = "copy failed"; }
+    let ok = true;
+    try { await navigator.clipboard.writeText(token); } catch { ok = false; }
+    flashLabel(btn, ok ? "copied" : "copy failed");
   });
   const form = card.querySelector<HTMLFormElement>(".earlier form");
   const msg = card.querySelector<HTMLElement>(".earlier .msg");

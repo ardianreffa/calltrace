@@ -1,3 +1,4 @@
+// @vitest-environment happy-dom
 import { describe, expect, it } from "vitest";
 import { receiptsHtml, verdict } from "../src/card";
 import type { ExitLiquidity, FrontRunCheck, SinceTweet } from "../src/types";
@@ -35,5 +36,18 @@ describe("receiptsHtml", () => {
   it("offers saving when there are none, and hides without a tweet", () => {
     expect(receiptsHtml([], "2127618547975426400", "kol", "CA1")).toContain("Save this call on Solana");
     expect(receiptsHtml(null, undefined, undefined, "CA1")).toBe("");
+  });
+});
+
+describe("flashLabel", () => {
+  it("puts the original label back after the delay", async () => {
+    const { flashLabel } = await import("../src/render");
+    const el = document.createElement("button");
+    el.innerHTML = "<svg></svg>copy";
+    flashLabel(el, "copied", 20);
+    flashLabel(el, "copied", 20);
+    expect(el.textContent).toBe("copied");
+    await new Promise((r) => setTimeout(r, 40));
+    expect(el.innerHTML).toBe("<svg></svg>copy");
   });
 });
