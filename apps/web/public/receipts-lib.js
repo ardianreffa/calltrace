@@ -33,6 +33,7 @@ export function receiptCard(r, { big = false } = {}) {
       <dt class="mono">Token</dt><dd class="mono rc-ca">${esc(short(r.tokenAddress))}</dd>
       ${r.sig ? `<dt class="mono">Saved</dt><dd>${esc(when(r.savedAt))} · by <span class="mono rc-ca">${esc(short(r.saver))}</span></dd>` : ""}
     </dl>
+    ${r.tweetText ? snapshotHtml(r, big) : ""}
     ${big ? `<pre class="rc-memo">${esc(r.memo)}</pre>` : ""}
     <div class="rc-links">
       <a href="${tweetUrl(r)}" target="_blank" rel="noopener">Tweet ↗</a>
@@ -41,6 +42,27 @@ export function receiptCard(r, { big = false } = {}) {
     </div>
   </article>`;
 }
+
+// The tweet text as X served it when the receipt was saved. Its sha256 is in the on-chain memo;
+// the tweet id and time are the anchor, this text is supporting evidence.
+export function snapshotHtml(r, big) {
+  return `<figure class="rc-snap${big ? "" : " clamp"}">
+    <div class="rc-snap-h"><span class="rc-av" aria-hidden="true">${esc((r.handle || "?")[0].toUpperCase())}</span><b>@${esc(r.handle)}</b><span class="muted">· ${esc(when(r.tweetedAt))}</span></div>
+    <blockquote>${esc(r.tweetText)}</blockquote>
+    <figcaption class="mono">Tweet text as X served it when saved${r.textSha256 ? " · sha256 in the memo" : ""}</figcaption>
+  </figure>`;
+}
+
+// Same normalisation as the backend (lowercase, links removed, whitespace collapsed), so anyone can
+// re-hash the kept text and compare it with the txt= field of the memo on Solana.
+export function normaliseText(text) {
+  return text.toLowerCase().replace(/https?:\/\/\S+/g, "").replace(/pic\.(twitter|x)\.com\/\S+/g, "").replace(/\s+/g, " ").trim();
+}
+export async function sha256Hex(text) {
+  const buf = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+export const memoTextHash = (memo) => (memo.split("|").find((p) => p.startsWith("txt=")) ?? "").slice(4) || null;
 
 // ---- Solana -------------------------------------------------------------------------------
 const ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";

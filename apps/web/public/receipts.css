@@ -47,3 +47,20 @@
 .rc-links a:hover { text-decoration: underline; }
 .rc.big .rc-who { font-size: 26px; }
 .rc.big .rc-mc span:last-child { font-size: 34px; }
+
+/* tweet text snapshot */
+.rc-snap { margin: 0 0 14px; padding: 12px 14px; border-radius: 12px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.03); }
+.rc-snap-h { display: flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 6px; }
+.rc-snap-h b { font-weight: 500; }
+.rc-av { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--green); color: var(--black); font-size: 12px; font-weight: 500; }
+.rc-snap blockquote { margin: 0; font-size: 14px; line-height: 1.45; color: rgba(255,255,255,.88); white-space: pre-wrap; word-break: break-word; }
+.rc-snap.clamp blockquote { display: -webkit-box; -webkit-line-clamp: 4; -webkit-box-orient: vertical; overflow: hidden; }
+.rc-snap figcaption { margin-top: 8px; font-size: 9.5px; color: rgba(255,255,255,.45); }
+/* pasted link form, tools */
+.rlink { margin: 0 0 18px; }
+.rlink label { display: block; margin: 0 0 6px; color: rgba(255,255,255,.6); }
+.rlink-row { display: flex; gap: 10px; }
+.rlink input { flex: 1; min-width: 0; height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid rgba(255,255,255,.18); background: rgba(255,255,255,.04); color: #fff; font: 400 14px var(--sans); }
+.rlink input:focus { outline: 2px solid var(--green); outline-offset: 1px; }
+.rlink .btn { border: 0; cursor: pointer; font-family: var(--sans); }
+.rtools { margin: 14px 0; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }

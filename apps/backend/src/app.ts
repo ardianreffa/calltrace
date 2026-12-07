@@ -791,18 +791,37 @@ export function createApp(
   });
 
   // ---- Solana receipts -------------------------------------------------------------------
-  // What a receipt records: the tweet's real author (X oEmbed), the token it mentions, and the
-  // market cap at the tweet (current cap or FDV scaled by price at tweet / price now).
-  const receiptFields = async (handle: string, tweetId: string, ca: string): Promise<ReceiptFields | { error: string; status: 404 | 422 | 503 }> => {
-    const tweet = await fetchTweet(handle, tweetId, webFetch);
+  // The tweet as X serves it (oEmbed), cached briefly so draft + save do not ask X twice.
+  const tweetCache = new TtlCache<Awaited<ReturnType<typeof fetchTweet>>>(60_000);
+  const readTweet = async (handle: string, tweetId: string) => {
+    const key = `tw:${tweetId}:${handle.toLowerCase()}`;
+    const hit = tweetCache.get(key);
+    if (hit) return hit;
+    const t = await fetchTweet(handle, tweetId, webFetch);
+    if (t.status !== "error") tweetCache.set(key, t);
+    return t;
+  };
+  type ReceiptDraft = ReceiptFields & { tweetText: string };
+  type ReceiptErr = { error: string; status: 404 | 422 | 503 };
+  const tweetErr = (tweet: Awaited<ReturnType<typeof fetchTweet>>, handle: string): ReceiptErr | null => {
     if (tweet.status === "not_found") return { error: "tweet not found (deleted or private)", status: 404 };
     if (tweet.status !== "ok" || !tweet.handle || tweet.text === null) return { error: "could not read the tweet from X right now, try again", status: 503 };
     if (tweet.handle.toLowerCase() !== handle.toLowerCase()) return { error: `X says this tweet is by @${tweet.handle}, not @${handle}`, status: 422 };
+    return null;
+  };
+  // What a receipt records: the tweet's real author (X oEmbed), the token it mentions, the market
+  // cap at the tweet (current cap or FDV scaled by price at tweet / price now) and a hash of the
+  // tweet text, so the text kept with the receipt can be checked against the chain.
+  const receiptFields = async (handle: string, tweetId: string, ca: string): Promise<ReceiptDraft | ReceiptErr> => {
+    const tweet = await readTweet(handle, tweetId);
+    const bad = tweetErr(tweet, handle);
+    if (bad) return bad;
+    const text = tweet.text!;
     const res = await resolveCache.wrap(`resolve:${ca.toLowerCase()}`, () => resolveQuery(cg(), ca));
     if (!res || res.pool.tokenAddress !== ca) return { error: "token not found on CoinGecko", status: 404 };
     const symbol = cleanSymbol(res.pool.name.split(" / ")[0] ?? "") || "?";
-    const tags = [...new Set((tweet.text.match(/\$[A-Za-z][A-Za-z0-9_]{0,14}\b/g) ?? []).map((x) => normSymbol(x)))];
-    if (!tweet.text.includes(ca) && !tags.includes(normSymbol(symbol))) return { error: `this tweet does not mention $${symbol} or its contract address`, status: 422 };
+    const tags = [...new Set((text.match(/\$[A-Za-z][A-Za-z0-9_]{0,14}\b/g) ?? []).map((x) => normSymbol(x)))];
+    if (!text.includes(ca) && !tags.includes(normSymbol(symbol))) return { error: `this tweet does not mention $${symbol} or its contract address`, status: 422 };
     const t = snowflakeToUnix(tweetId)!;
     let mcUsd: number | null = null;
     try {
@@ -810,16 +829,50 @@ export function createApp(
       const cap = res.pool.marketCapUsd ?? res.pool.fdvUsd ?? null;
       if (st && cap && res.pool.priceUsd) mcUsd = Math.round((cap * st.priceAtTweet) / res.pool.priceUsd);
     } catch { /* receipt without a market cap */ }
-    return { handle: tweet.handle, symbol, tokenAddress: ca, mcUsd, tweetId, tweetedAt: new Date(t * 1000).toISOString() };
+    return { handle: tweet.handle!, symbol, tokenAddress: ca, mcUsd, tweetId, tweetedAt: new Date(t * 1000).toISOString(), textSha256: textHash(text), tweetText: text };
+  };
+  // Tokens a tweet names, for a pasted tweet link: its contract addresses first, else its cashtags.
+  const tokensInTweet = async (handle: string, tweetId: string, text: string): Promise<{ ca: string; symbol: string }[]> => {
+    const out = new Map<string, string>();
+    const cas = [...new Set(text.match(/\b[1-9A-HJ-NP-Za-km-z]{32,44}\b/g) ?? [])].slice(0, 4);
+    for (const ca of cas) {
+      const res = await resolveCache.wrap(`resolve:${ca.toLowerCase()}`, () => resolveQuery(cg(), ca)).catch(() => null);
+      if (res && res.pool.tokenAddress === ca) out.set(ca, cleanSymbol(res.pool.name.split(" / ")[0] ?? ""));
+    }
+    if (out.size === 0) {
+      const tags = [...new Set(text.match(/\$[A-Za-z][A-Za-z0-9_]{0,14}\b/g) ?? [])].filter((x) => !isMajor(x)).slice(0, 3);
+      for (const tag of tags) {
+        const res = await resolveWithContext(tag, undefined, handle, tweetId).catch(() => null);
+        if (res && res.confidence === "high" && !isMajor(res.pool.name.split(" / ")[0])) out.set(res.pool.tokenAddress, cleanSymbol(res.pool.name.split(" / ")[0] ?? ""));
+      }
+    }
+    return [...out].map(([ca, symbol]) => ({ ca, symbol }));
   };
 
-  // GET /receipt/draft?tweet=&handle=&ca=  The memo text the save page asks the wallet to sign,
-  // plus a recent blockhash. The author is checked through X oEmbed first.
+  // GET /receipt/draft?tweet=&handle=&ca=  or  ?url=<tweet link>[&ca=]  The memo text the save page
+  // asks the wallet to sign, plus a recent blockhash. The author is checked through X oEmbed first.
+  // A pasted link whose tweet names several tokens returns choices instead.
   app.get("/receipt/draft", async (c) => {
-    const tweetId = (c.req.query("tweet") ?? "").trim();
-    const handle = (c.req.query("handle") ?? "").trim().replace(/^@/, "");
-    const ca = (c.req.query("ca") ?? "").trim();
-    if (!TWEET_ID.test(tweetId) || !HANDLE.test(handle) || !isAddress(ca)) return c.json({ error: "expected tweet, handle and ca" }, 400);
+    let tweetId = (c.req.query("tweet") ?? "").trim();
+    let handle = (c.req.query("handle") ?? "").trim().replace(/^@/, "");
+    let ca = (c.req.query("ca") ?? "").trim();
+    const url = (c.req.query("url") ?? "").trim();
+    if (url) {
+      const m = url.match(TWEET_URL);
+      if (!m) return c.json({ error: "paste a tweet link like https://x.com/name/status/123..." }, 400);
+      handle = m[1]; tweetId = m[2];
+    }
+    if (!TWEET_ID.test(tweetId) || !HANDLE.test(handle) || (ca && !isAddress(ca))) return c.json({ error: "expected a tweet link (or tweet, handle and ca)" }, 400);
+    if (!ca) {
+      const tweet = await readTweet(handle, tweetId);
+      const bad = tweetErr(tweet, handle);
+      if (bad && !(bad.status === 422 && tweet.handle)) return c.json({ error: bad.error }, bad.status);
+      if (tweet.handle) handle = tweet.handle; // a pasted link may carry any handle; X has the real one
+      const found = await tokensInTweet(handle, tweetId, tweet.text ?? "");
+      if (!found.length) return c.json({ error: "no Solana token found in this tweet (no contract address or known $ticker)" }, 422);
+      if (found.length > 1) return c.json({ choices: found, tweet: tweetId, handle });
+      ca = found[0].ca;
+    }
     const f = await receiptFields(handle, tweetId, ca);
     if ("error" in f) return c.json({ error: f.error }, f.status);
     let blockhash: string;
@@ -828,12 +881,14 @@ export function createApp(
       return c.json({ error: "Solana RPC is not answering, try again" }, 502);
     }
     const existing = await receipts.byTweet(tweetId, ca, 20).catch(() => []);
-    return c.json({ memo: buildMemo(f), fields: f, blockhash, memoProgram: MEMO_V1, cluster: "mainnet-beta", saved: existing.length, attribution: ATTRIBUTION });
+    const { tweetText, ...fields } = f;
+    return c.json({ memo: buildMemo(fields), fields, tweetText, blockhash, memoProgram: MEMO_V1, cluster: "mainnet-beta", saved: existing.length, attribution: ATTRIBUTION });
   });
 
   // POST /receipts {sig}  Indexes a receipt after reading the confirmed transaction from Solana:
   // the memo must parse, the tweet's author must match, and the market cap must agree with
-  // CoinGecko data, so a hand-made memo cannot put a fake entry in the gallery.
+  // CoinGecko data, so a hand-made memo cannot put a fake entry in the gallery. The tweet text is
+  // kept only when its hash matches the one in the memo.
   app.post("/receipts", async (c) => {
     const body = await c.req.json().catch(() => null);
     const sig = typeof body?.sig === "string" ? body.sig.trim() : "";
@@ -853,7 +908,8 @@ export function createApp(
     if ("error" in expected) return c.json({ error: expected.error, retry: expected.status === 503 }, expected.status);
     if (expected.symbol.toLowerCase() !== fields.symbol.toLowerCase()) return c.json({ error: "the ticker in the memo does not match the token" }, 422);
     if (expected.mcUsd && fields.mcUsd && (fields.mcUsd / expected.mcUsd > 1.5 || fields.mcUsd / expected.mcUsd < 0.67)) return c.json({ error: "the market cap in the memo does not match CoinGecko data" }, 422);
-    const receipt: Receipt = { ...fields, handle: expected.handle, sig, saver: tx.saver, savedAt: tx.savedAt, memo: tx.memo };
+    const tweetText = fields.textSha256 && fields.textSha256 === expected.textSha256 ? expected.tweetText : null;
+    const receipt: Receipt = { ...fields, handle: expected.handle, sig, saver: tx.saver, savedAt: tx.savedAt, memo: tx.memo, tweetText };
     await receipts.add(receipt);
     console.info(`[calltrace] receipt ${sig.slice(0, 8)} @${receipt.handle} $${receipt.symbol} by ${tx.saver.slice(0, 4)}`);
     return c.json({ ok: true, receipt });

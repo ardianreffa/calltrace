@@ -20,6 +20,7 @@ export interface ReceiptFields {
   mcUsd: number | null; // market cap (or FDV) at the tweet, rounded to whole dollars
   tweetId: string;
   tweetedAt: string; // ISO, from the tweet id
+  textSha256?: string | null; // sha256 of the tweet text (normalised) as X served it when saved
 }
 
 export interface Receipt extends ReceiptFields {
@@ -27,18 +28,23 @@ export interface Receipt extends ReceiptFields {
   saver: string; // wallet that signed and paid
   savedAt: string; // block time (ISO)
   memo: string;
+  tweetText?: string | null; // the tweet text as X served it (oEmbed), when its hash matches the memo
 }
 
 export const cleanSymbol = (s: string) => s.replace(/^\$/, "").replace(/[^A-Za-z0-9._-]/g, "").slice(0, 20);
 
-// ct:v1|@handle|$TICKER|<CA>|mc=280000|tweet=<id>|<ISO time of the tweet>
+// ct:v1|@handle|$TICKER|<CA>|mc=280000|tweet=<id>|<ISO time of the tweet>[|txt=<sha256 of the tweet text>]
 export function buildMemo(f: ReceiptFields): string {
-  return [MEMO_PREFIX, `@${f.handle}`, `$${cleanSymbol(f.symbol) || "?"}`, f.tokenAddress, `mc=${f.mcUsd === null ? "na" : Math.round(f.mcUsd)}`, `tweet=${f.tweetId}`, f.tweetedAt].join("|");
+  const parts = [MEMO_PREFIX, `@${f.handle}`, `$${cleanSymbol(f.symbol) || "?"}`, f.tokenAddress, `mc=${f.mcUsd === null ? "na" : Math.round(f.mcUsd)}`, `tweet=${f.tweetId}`, f.tweetedAt];
+  if (f.textSha256) parts.push(`txt=${f.textSha256}`);
+  return parts.join("|");
 }
 
 export function parseMemo(memo: string): ReceiptFields | null {
   const p = memo.trim().split("|");
-  if (p.length !== 7 || p[0] !== MEMO_PREFIX) return null;
+  if ((p.length !== 7 && p.length !== 8) || p[0] !== MEMO_PREFIX) return null;
+  const textSha256 = p.length === 8 ? p[7].replace(/^txt=/, "") : null;
+  if (textSha256 !== null && !/^[0-9a-f]{64}$/.test(textSha256)) return null;
   const handle = p[1].replace(/^@/, "");
   const symbol = p[2].replace(/^\$/, "");
   const tokenAddress = p[3];
@@ -52,7 +58,7 @@ export function parseMemo(memo: string): ReceiptFields | null {
   // The time must be the tweet id's own time, so a receipt cannot backdate a call.
   const sec = snowflakeToUnix(tweetId);
   if (sec === null || new Date(sec * 1000).toISOString() !== tweetedAt) return null;
-  return { handle, symbol, tokenAddress, mcUsd, tweetId, tweetedAt };
+  return { handle, symbol, tokenAddress, mcUsd, tweetId, tweetedAt, textSha256 };
 }
 
 const ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
@@ -133,26 +139,46 @@ export class MemoryReceipts implements ReceiptStore {
 export class SupabaseReceipts implements ReceiptStore {
   kind = "supabase" as const;
   constructor(private url: string, private key: string, private fetchImpl: Fetch = fetch) {}
+  // True once a request shows migration 0007 (tweet text columns) has not been run.
+  noTextColumns = false;
   private headers(extra: Record<string, string> = {}): Record<string, string> {
     const auth: Record<string, string> = this.key.startsWith("sb_") ? {} : { authorization: `Bearer ${this.key}` };
     return { apikey: this.key, ...auth, "content-type": "application/json", ...extra };
   }
-  async add(r: Receipt) {
+  async add(r: Receipt): Promise<void> {
+    const row: Record<string, unknown> = { sig: r.sig, tweet_id: r.tweetId, handle: r.handle, token_address: r.tokenAddress, symbol: r.symbol, mc_usd: r.mcUsd, tweeted_at: r.tweetedAt, saver: r.saver, saved_at: r.savedAt, memo: r.memo };
+    if (!this.noTextColumns) Object.assign(row, { tweet_text: r.tweetText ?? null, text_sha256: r.textSha256 ?? null });
     const res = await this.fetchImpl(`${this.url}/rest/v1/receipts?on_conflict=sig`, {
       method: "POST",
       headers: this.headers({ prefer: "resolution=ignore-duplicates,return=minimal" }),
-      body: JSON.stringify({ sig: r.sig, tweet_id: r.tweetId, handle: r.handle, token_address: r.tokenAddress, symbol: r.symbol, mc_usd: r.mcUsd, tweeted_at: r.tweetedAt, saver: r.saver, saved_at: r.savedAt, memo: r.memo }),
+      body: JSON.stringify(row),
     });
-    if (!res.ok) throw new Error(`supabase receipts insert ${res.status}: ${(await res.text()).slice(0, 160)}`);
+    if (!res.ok) {
+      const body = await res.text();
+      if (!this.noTextColumns && this.textMissing(res.status, body)) return this.add(r);
+      throw new Error(`supabase receipts insert ${res.status}: ${body.slice(0, 160)}`);
+    }
+  }
+  private textMissing(status: number, body: string) {
+    if (!((status === 400 || status === 404) && /42703|PGRST204|column/i.test(body))) return false;
+    console.warn("[calltrace] receipts table has no tweet text columns yet: run supabase/migrations/0007_receipt_text.sql");
+    this.noTextColumns = true;
+    return true;
   }
   private async select(filter: Record<string, string>, limit: number): Promise<Receipt[]> {
-    const q = new URLSearchParams({ select: "sig,tweet_id,handle,token_address,symbol,mc_usd,tweeted_at,saver,saved_at,memo", order: "saved_at.desc", ...filter, limit: String(limit) });
+    const cols = "sig,tweet_id,handle,token_address,symbol,mc_usd,tweeted_at,saver,saved_at,memo" + (this.noTextColumns ? "" : ",tweet_text,text_sha256");
+    const q = new URLSearchParams({ select: cols, order: "saved_at.desc", ...filter, limit: String(limit) });
     const res = await this.fetchImpl(`${this.url}/rest/v1/receipts?${q}`, { headers: this.headers() });
-    if (!res.ok) throw new Error(`supabase receipts ${res.status}: ${(await res.text()).slice(0, 160)}`);
+    if (!res.ok) {
+      const body = await res.text();
+      if (!this.noTextColumns && this.textMissing(res.status, body)) return this.select(filter, limit);
+      throw new Error(`supabase receipts ${res.status}: ${body.slice(0, 160)}`);
+    }
     return ((await res.json()) as any[]).map((r) => ({
       sig: r.sig, tweetId: r.tweet_id, handle: r.handle, tokenAddress: r.token_address, symbol: r.symbol,
       mcUsd: r.mc_usd === null ? null : Number(r.mc_usd), tweetedAt: new Date(r.tweeted_at).toISOString(),
       saver: r.saver, savedAt: new Date(r.saved_at).toISOString(), memo: r.memo,
+      tweetText: r.tweet_text ?? null, textSha256: r.text_sha256 ?? null,
     }));
   }
   async get(sig: string) { return (await this.select({ sig: `eq.${sig}` }, 1))[0] ?? null; }

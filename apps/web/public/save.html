@@ -18,7 +18,13 @@
   <main class="rwrap narrow">
     <h1>Save this call on Solana</h1>
     <p class="muted lead">A receipt of a public tweet: who called which token, the market cap at that moment, and when. It is written to Solana by your own wallet, so it stays even if the tweet is deleted.</p>
-    <div id="draft" class="rbox"><p class="muted">Checking the tweet with X and loading CoinGecko data…</p></div>
+    <form id="linkform" class="rlink">
+      <label for="link" class="mono small">Tweet link</label>
+      <div class="rlink-row"><input id="link" name="link" type="url" inputmode="url" placeholder="https://x.com/name/status/1234567890…" autocomplete="off" required /><button class="btn btn-solid btn-sm" type="submit">Load</button></div>
+      <p class="muted small">Opened from the Calltrace card, this is filled in for you. Otherwise paste the link of any tweet that names a Solana token (open the tweet and copy the address bar, or use Share → Copy link).</p>
+    </form>
+    <div id="choices" class="rwallets" hidden></div>
+    <div id="draft" class="rbox"></div>
     <div id="wallets" class="rwallets" hidden></div>
     <p id="status" class="rstatus" role="status" aria-live="polite"></p>
     <p class="muted small">You pay only the Solana network fee (about 0.000005 SOL). Nothing else is sent. This records what a public tweet said; it is not an accusation.</p>
