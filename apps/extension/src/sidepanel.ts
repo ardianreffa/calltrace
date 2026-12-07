@@ -7,7 +7,7 @@ import { showFlash, tokenCardHtml, wireCardBody } from "./render";
 import type { CallLogResult, ResolveResult, TweetSignals } from "./types";
 
 export type PanelReq =
-  | { kind: "token"; at: number; q: string; meta: { t?: number; tweetId?: string; handle?: string; ca?: string; multiCa?: boolean }; signals: TweetSignals }
+  | { kind: "token"; at: number; q: string; meta: { t?: number; tweetId?: string; handle?: string; ca?: string; multiCa?: boolean; cands?: string[]; flagged?: string[] }; signals: TweetSignals }
   | { kind: "calllog"; at: number; handle: string };
 
 const style = document.createElement("style");
@@ -68,7 +68,7 @@ async function show(req: PanelReq, flash = "", silent = false) {
   if (!flash && !silent) { current = null; card.innerHTML = messageHtml(`Loading ${escapeHtml(req.q)}…`, false); }
   const m = req.meta;
   const res: ResolveResult = (await chrome.runtime
-    .sendMessage({ type: "resolve", q: req.q, t: m.t, tweet: m.tweetId, handle: m.handle, ...(m.tweetId ? { signals: req.signals } : {}), ...(m.ca ? { ca: m.ca } : {}), ...(m.multiCa ? { multiCa: true } : {}) })
+    .sendMessage({ type: "resolve", q: req.q, t: m.t, tweet: m.tweetId, handle: m.handle, ...(m.tweetId ? { signals: req.signals } : {}), ...(m.ca ? { ca: m.ca } : m.cands && m.cands.length > 1 ? { cands: m.cands, flagged: m.flagged ?? [] } : m.multiCa ? { multiCa: true } : {}) })
     .catch((e) => ({ ok: false, error: String(e) }))) ?? { ok: false, error: "no answer" };
   if (my !== seq) return;
   if (!res.ok) {

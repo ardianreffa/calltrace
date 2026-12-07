@@ -33,10 +33,20 @@ async function logoDataUrl(url: string): Promise<string | null> {
   return out;
 }
 
+// Several CAs in one tweet: all of them, plus the ones the author marks as fake.
+function setCands(p: URLSearchParams, msg: { cands?: string[]; flagged?: string[] }) {
+  const ok = (v: unknown): v is string => typeof v === "string" && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(v);
+  const cands = Array.isArray(msg.cands) ? msg.cands.filter(ok).slice(0, 4) : [];
+  if (cands.length > 1) p.set("cands", cands.join(","));
+  const flagged = Array.isArray(msg.flagged) ? msg.flagged.filter(ok).filter((f) => cands.includes(f)) : [];
+  if (cands.length > 1 && flagged.length) p.set("flagged", flagged.join(","));
+}
+
 function resolveParams(msg: ResolveRequest): string {
   const p = new URLSearchParams({ q: msg.q });
   if (msg.ca && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(msg.ca)) p.set("ca", msg.ca);
   if (msg.multiCa) p.set("multi", "1");
+  setCands(p, msg);
   if (msg.tweet && msg.handle) {
     p.set("tweet", msg.tweet);
     p.set("handle", msg.handle);
@@ -112,6 +122,7 @@ chrome.runtime.onMessage.addListener((msg: ResolveRequest | SightingsRequest | S
     if (msg.ca && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(msg.ca)) p.set("ca", msg.ca);
     if (msg.handle && /^[A-Za-z0-9_]{1,15}$/.test(msg.handle)) p.set("handle", msg.handle);
     if (msg.multiCa) p.set("multi", "1");
+    setCands(p, msg);
     fetch(`${__CALLTRACE_API__}/pill?${p}`, { signal: AbortSignal.timeout(8_000) })
       .then(async (res) => {
         const body = await res.json().catch(() => ({}));

@@ -1,5 +1,5 @@
 // Content script on x.com: marks cashtags / contract addresses and shows a hover card.
-import { extractAddresses, extractCashtags, pickTweetCa } from "./extract";
+import { extractAddresses, extractCashtags, judgeAddresses } from "./extract";
 import { shortDate } from "./format";
 import { tokenCardHtml, wireCardBody, showFlash } from "./render";
 import { CARD_CSS, pct, badgesHtml, callLogChipText, callLogHtml, brandHtml, callersHtml, chartHtml, detailsToggleHtml, earlierHtml, escapeHtml, exitLiquidityHtml, firstBuyersHtml, firstCallerHtml, footHtml, frontRunHtml, heroHtml, messageHtml, poolHtml, safetyHtml, statsHtml, tokenHtml } from "./card";
@@ -28,14 +28,14 @@ function resolve(q: string, meta: TweetMeta, signals: TweetSignals = {}): Promis
   if (!globalThis.chrome?.runtime?.id) {
     return Promise.resolve({ ok: false, error: "Calltrace was updated. Refresh this tab (Cmd+R)." });
   }
-  const key = `${q}|${meta.tweetId ?? meta.t ?? ""}|${meta.ca ?? ""}|${meta.multiCa ? "m" : ""}`;
+  const key = `${q}|${meta.tweetId ?? meta.t ?? ""}|${meta.ca ?? ""}|${meta.multiCa ? "m" : ""}|${(meta.cands ?? []).join(",")}`;
   const hit = resolved.get(key);
   if (hit && Date.now() - hit.at < RESOLVE_TTL_MS) return hit.p;
   const attempt = new Promise<ResolveResult>((done) => {
     const timer = setTimeout(() => done({ ok: false, error: "timeout: backend did not answer in 10s" }), TIMEOUT_MS);
     try {
       chrome.runtime
-        .sendMessage({ type: "resolve", q, t: meta.t, tweet: meta.tweetId, handle: meta.handle, ...(meta.tweetId ? { signals } : {}), ...(meta.ca ? { ca: meta.ca } : {}), ...(meta.multiCa ? { multiCa: true } : {}) })
+        .sendMessage({ type: "resolve", q, t: meta.t, tweet: meta.tweetId, handle: meta.handle, ...(meta.tweetId ? { signals } : {}), ...caFields(meta) })
         .then((r: ResolveResult | undefined) => done(r ?? { ok: false, error: "no answer from the extension background" }))
         .catch((e: unknown) => done({ ok: false, error: String(e) }))
         .finally(() => clearTimeout(timer));
@@ -60,7 +60,21 @@ function snowflakeToUnix(id: string): number | undefined {
   return Number.isFinite(ms) ? Math.floor(ms / 1000) : undefined;
 }
 
-interface TweetMeta { t?: number; tweetId?: string; handle?: string; ca?: string; multiCa?: boolean }
+interface TweetMeta { t?: number; tweetId?: string; handle?: string; ca?: string; multiCa?: boolean; cands?: string[]; flagged?: string[] }
+
+// The contract-address part of a request: the tweet's single CA, or all of its CAs (the backend
+// picks among them by data), or "ambiguous" when the only CA is one the author calls fake.
+function caFields(m: Pick<TweetMeta, "ca" | "multiCa" | "cands" | "flagged">): Record<string, unknown> {
+  if (m.ca) return { ca: m.ca };
+  if (m.cands && m.cands.length > 1) return { cands: m.cands, ...(m.flagged?.length ? { flagged: m.flagged } : {}) };
+  return m.multiCa ? { multiCa: true } : {};
+}
+
+function caMeta(info: ReturnType<typeof tweetCaInfo>): Partial<TweetMeta> {
+  if (info.ca) return { ca: info.ca };
+  if (info.cands.length > 1) return { cands: info.cands, flagged: info.flagged };
+  return info.multi ? { multiCa: true } : {};
+}
 
 // The tweet's own permalink: /<handle>/status/<id>. Prefer the one wrapping the <time> (the
 // timestamp link in the header); otherwise the first status link in the container.
@@ -103,11 +117,14 @@ function ownTweetText(anchor: Element): string {
 
 // With several addresses in a tweet, the one the tweet vouches for (✅ official vs ❌ fake);
 // multi = the tweet has addresses but vouches for none (or only calls one fake), so the cashtag is ambiguous.
-function tweetCaInfo(anchor: Element): { ca?: string; multi: boolean } {
-  const text = ownTweetText(anchor);
-  const n = extractAddresses(text).length;
-  const ca = pickTweetCa(text);
-  return { ca, multi: n > 0 && !ca };
+function tweetCaInfo(anchor: Element): { ca?: string; multi: boolean; cands: string[]; flagged: string[] } {
+  const v = judgeAddresses(ownTweetText(anchor));
+  const flagged = v.filter((x) => x.stance === "negative").map((x) => x.address);
+  // One CA: it is the hint, unless the author calls it fake (then the cashtag stays ambiguous).
+  if (v.length === 1) return flagged.length ? { multi: true, cands: [], flagged } : { ca: v[0].address, multi: false, cands: [], flagged };
+  // Several: all go to the backend, which picks by data. The author's ✅/❌ are not trusted
+  // (a FUD post can mark the real token as the fake one); they only appear as a note.
+  return { multi: v.length > 1, cands: v.map((x) => x.address).slice(0, 4), flagged };
 }
 
 function tweetMeta(el: Element): TweetMeta {
@@ -259,8 +276,7 @@ async function showCard(q: string, anchor: Element, refresh = false, flash = "")
   card.classList.add("open");
   placeCard(anchor);
   const req = ++cardRequest;
-  const caInfo = q.startsWith("$") ? tweetCaInfo(anchor) : { multi: false };
-  const meta: TweetMeta = { ...tweetMeta(anchor), ...(caInfo.ca ? { ca: caInfo.ca } : {}), ...(caInfo.multi ? { multiCa: true } : {}) };
+  const meta: TweetMeta = { ...tweetMeta(anchor), ...(q.startsWith("$") ? caMeta(tweetCaInfo(anchor)) : {}) };
   document.querySelectorAll("[data-ct-active]").forEach((p) => p.removeAttribute("data-ct-active"));
   (anchor as HTMLElement).dataset.ctActive = "1";
   const t = meta.t;
@@ -433,8 +449,7 @@ function sidebarPick(q: string, el: HTMLElement, click: boolean) {
     panelPill = el;
     document.querySelectorAll("[data-ct-active]").forEach((p) => p.removeAttribute("data-ct-active"));
     el.dataset.ctActive = "1";
-    const caInfo = q.startsWith("$") ? tweetCaInfo(el) : { multi: false };
-    const meta: TweetMeta = { ...tweetMeta(el), ...(caInfo.ca ? { ca: caInfo.ca } : {}), ...(caInfo.multi ? { multiCa: true } : {}) };
+    const meta: TweetMeta = { ...tweetMeta(el), ...(q.startsWith("$") ? caMeta(tweetCaInfo(el)) : {}) };
     const signals = meta.tweetId ? await tweetSignals(el) : {};
     try { if (extensionAlive()) await chrome.storage.local.set({ panelReq: { kind: "token", at: Date.now(), q, meta, signals } }); } catch { /* reloaded */ }
   };
@@ -501,8 +516,8 @@ function pillKey(el: HTMLElement): string | undefined {
   const q = el.dataset.q;
   const meta = tweetMeta(el);
   if (!q || !meta.tweetId) return undefined;
-  const info = q.startsWith("$") ? tweetCaInfo(el) : { multi: false };
-  return `${q.toLowerCase()}|${meta.tweetId}|${info.ca ?? (info.multi ? "multi" : "")}|${meta.handle ?? ""}`;
+  const info = q.startsWith("$") ? tweetCaInfo(el) : { multi: false, cands: [] as string[], flagged: [] as string[] };
+  return `${q.toLowerCase()}|${meta.tweetId}|${info.ca ?? (info.cands.length > 1 ? `m:${info.cands.join(",")}` : info.multi ? "multi" : "")}|${meta.handle ?? ""}`;
 }
 
 // While a label loads, the pill shows a dim "· …" so it is clear the number is on its way.
@@ -551,7 +566,7 @@ function pumpPills() {
     const q = els[0].dataset.q ?? key.split("|")[0];
     pillBusy++;
     Promise.resolve()
-      .then(() => (extensionAlive() ? globalThis.chrome.runtime.sendMessage({ type: "pill", q, tweet, ...(ca && ca !== "multi" ? { ca } : {}), ...(ca === "multi" ? { multiCa: true } : {}), ...(handle ? { handle } : {}) }) : undefined))
+      .then(() => (extensionAlive() ? globalThis.chrome.runtime.sendMessage({ type: "pill", q, tweet, ...(q.startsWith("$") ? caFields(caMeta(tweetCaInfo(els[0]))) : {}), ...(handle ? { handle } : {}) }) : undefined))
       .then((r: PillResult | undefined) => {
         const now = pillsFor(key);
         if (!r) return;
@@ -674,7 +689,8 @@ async function queueSighting(textEl: HTMLElement) {
   const tags = [...new Set(extractCashtags(text).map((t) => t.toUpperCase()))].map((t) => `$${t}`);
   // Several addresses: only the one the tweet vouches for; none chosen = nothing safe to record.
   const addrs = extractAddresses(text);
-  const picked = pickTweetCa(text);
+  // Several CAs, or one the author calls fake: no safe pairing for the cashtags, record nothing.
+  const picked = addrs.length === 1 && !judgeAddresses(text).some((x) => x.stance === "negative") ? addrs[0] : undefined;
   if (addrs.length > 0 && !picked) return;
   const qs = [...(picked ? [picked] : []), ...tags].slice(0, 3);
   if (!qs.length) return;

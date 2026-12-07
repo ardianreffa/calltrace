@@ -57,3 +57,24 @@ export async function contextHint(
   }));
   return pickCandidate(cands, tweetSec ? tweetSec * 1000 : null, result.pool.tokenAddress);
 }
+
+// A tweet that lists several contract addresses for one cashtag ("✅ community: X / ❌ cabal: Y").
+// The author's labels are not trusted (FUD posts mark the real token as the fake one), so the
+// pick comes from data: tokens that match the ticker and existed at tweet time, then the one
+// people actually call on X, then liquidity. When the data does not clearly favour one, the
+// cashtag stays ambiguous and each address's own pill speaks for itself.
+export interface MultiCand { address: string; symbolOk: boolean; launchedAfter: boolean; liquidityUsd: number; calls: number; flagged: boolean }
+export interface MultiPick { picked: string | null; confident: boolean; reason: string }
+
+export function pickAmong(cands: MultiCand[]): MultiPick {
+  const ok = cands.filter((c) => c.symbolOk && !c.launchedAfter);
+  if (!ok.length) return { picked: null, confident: false, reason: "none of the listed contracts matches this ticker at tweet time" };
+  if (ok.length === 1) return { picked: ok[0].address, confident: true, reason: "the only listed contract that matches this ticker at tweet time" };
+  const byCalls = [...ok].sort((a, b) => b.calls - a.calls || b.liquidityUsd - a.liquidityUsd);
+  const [top, second] = byCalls;
+  if (top.calls >= 3 && top.calls >= 2 * second.calls) return { picked: top.address, confident: true, reason: "most calls seen on X" };
+  const byLiq = [...ok].sort((a, b) => b.liquidityUsd - a.liquidityUsd);
+  const [deep, next] = byLiq;
+  if (deep.liquidityUsd >= 3 * Math.max(next.liquidityUsd, 1) && deep.calls >= next.calls) return { picked: deep.address, confident: true, reason: "much deeper liquidity" };
+  return { picked: deep.address, confident: false, reason: "the listed contracts are too close to call" };
+}

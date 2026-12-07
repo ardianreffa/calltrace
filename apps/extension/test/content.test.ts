@@ -74,6 +74,21 @@ describe("content script", () => {
     expect((a.nextElementSibling as HTMLElement)?.dataset.calltrace).toBe("pill");
   });
 
+  it("sends every CA of a multi-CA tweet with the cashtag, author's ❌ only as flagged", async () => {
+    const send = (globalThis as any).chrome.runtime.sendMessage;
+    const art = document.createElement("article");
+    art.innerHTML = '<time datetime="2026-12-07T04:39:00.000Z"></time><div data-testid="tweetText"><span>The </span><a href="/search?q=%24SUZY">$SUZY</a><span> cabal.\n✅ COMMUNITY :\nAUjM4bZpYBCSzsT4gLJUHfh61PJ4HnJXhCTenc15pump\n❌ CABAL : HLXa8TgMpY2Q3FCHDRHuYteAgF12H2aeSeweSr72pump</span></div>';
+    document.body.append(art);
+    await new Promise((r) => setTimeout(r, 50));
+    art.querySelector<HTMLElement>('[data-calltrace="pill"]:not([data-kind="ca"])')!.dispatchEvent(new Event("mouseenter"));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(send).toHaveBeenLastCalledWith(expect.objectContaining({
+      type: "resolve", q: "$SUZY",
+      cands: ["AUjM4bZpYBCSzsT4gLJUHfh61PJ4HnJXhCTenc15pump", "HLXa8TgMpY2Q3FCHDRHuYteAgF12H2aeSeweSr72pump"],
+      flagged: ["HLXa8TgMpY2Q3FCHDRHuYteAgF12H2aeSeweSr72pump"],
+    }));
+  });
+
   it("finds cashtag links with any href inside article div[lang]", async () => {
     const art = document.createElement("article");
     art.innerHTML = '<div lang="en">look <a href="/i/cashtag/BONK" role="link">$BONK</a></div>';

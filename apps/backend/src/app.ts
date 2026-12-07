@@ -15,7 +15,7 @@ import { groupCalls, summarize, type CallLog, type CallLogEntry } from "./calllo
 import { toPoolSummary } from "./resolve.js";
 import { authorHint } from "./authorhint.js";
 import { isMajor } from "./majors.js";
-import { contextHint, launchedAfter } from "./context.js";
+import { contextHint, launchedAfter, pickAmong, type MultiCand } from "./context.js";
 import { fetchExitLiquidity, type ExitLiquidity } from "./exitliq.js";
 import { HANDLE, TWEET_ID, buildTimeline, parseSignals, snowflakeToUnix, type Timeline } from "./timeline.js";
 
@@ -30,6 +30,14 @@ interface RealCase {
 }
 // A cashtag ($WIF) or a Solana address.
 const SIGHT_QUERY = /^(\$[A-Za-z][A-Za-z0-9_]{0,14}|[1-9A-HJ-NP-Za-km-z]{32,44})$/;
+
+// The tweet's contract addresses (up to 4) and the ones its author marks as fake.
+function parseCands(raw: string | undefined, flaggedRaw: string | undefined): { cands: string[]; flagged: string[] } {
+  const ok = (v: string) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(v);
+  const cands = [...new Set((raw ?? "").split(",").map((x) => x.trim()).filter(ok))].slice(0, 4);
+  const flagged = (flaggedRaw ?? "").split(",").map((x) => x.trim()).filter((x) => ok(x) && cands.includes(x));
+  return { cands, flagged };
+}
 
 export function createApp(
   makeClient: () => CoinGecko = () => new CoinGecko(),
@@ -58,7 +66,21 @@ export function createApp(
   // beats a copycat with more liquidity). A cashtag that stays ambiguous is returned as such.
   // multi = the tweet lists several contract addresses without vouching for one: the cashtag
   // could be any of them, so it is never presented as a confident match.
-  const resolveWithContext = async (q: string, caHint: string | undefined, handle: string, tweetId: string | undefined, cache = resolveCache, multi = false): Promise<Resolution | null> => {
+  const resolveWithContext = async (q: string, caHint: string | undefined, handle: string, tweetId: string | undefined, cache = resolveCache, multi = false, cands: string[] = [], flagged: string[] = []): Promise<(Resolution & { multiPick?: MultiPickOut }) | null> => {
+    if (cands.length > 1 && q.startsWith("$")) {
+      try {
+        const mp = await withTimeout(pickFromTweetCas(q, cands, flagged, tweetId), 4000, "contract pick");
+        if (mp.picked) {
+          const r = await cache.wrap(`resolve:${q.toLowerCase()}:${mp.picked}`, () => resolveQuery(cg(), q, Date.now(), mp.picked!));
+          if (r && r.pool.tokenAddress === mp.picked) return { ...r, confidence: mp.confident ? "high" : "low", multiPick: mp };
+        }
+        const r = await cache.wrap(`resolve:${q.toLowerCase()}:`, () => resolveQuery(cg(), q, Date.now()));
+        return r && { ...r, confidence: "low", multiPick: mp };
+      } catch (err) {
+        if (!(err instanceof TimeoutError)) console.warn("[calltrace] contract pick failed:", err instanceof Error ? err.message : err);
+        multi = true;
+      }
+    }
     if (multi && q.startsWith("$")) {
       const r = await cache.wrap(`resolve:${q.toLowerCase()}:`, () => resolveQuery(cg(), q, Date.now()));
       return r && { ...r, confidence: "low" };
@@ -91,6 +113,34 @@ export function createApp(
       return { ...result, confidence: "low" };
     }
     return result;
+  };
+
+  // Several contract addresses in one tweet: score each by data, never by the author's labels.
+  type MultiPickOut = { picked: string | null; confident: boolean; reason: string; note: string };
+  const pickFromTweetCas = async (q: string, cands: string[], flagged: string[], tweetId?: string): Promise<MultiPickOut> => {
+    const want = normSymbol(q);
+    const tweetMs = tweetId && TWEET_ID.test(tweetId) ? (snowflakeToUnix(tweetId) ?? 0) * 1000 : null;
+    const rows: (MultiCand & { symbol: string })[] = await Promise.all(cands.slice(0, 4).map(async (address) => {
+      const [res, calls] = await Promise.all([
+        resolveCache.wrap(`resolve:${address.toLowerCase()}:`, () => resolveQuery(cg(), address)).catch(() => null),
+        store.callsForToken(address, 200).catch(() => []),
+      ]);
+      const launchedAt = res?.launch?.createdAt ?? res?.pool.poolCreatedAt ?? null;
+      const symbol = res ? normSymbol(res.pool.name.split(" / ")[0] ?? "") : "";
+      const real = calls.filter((c) => c.verified !== false && c.tweetId !== tweetId && !launchedAfter(launchedAt, Date.parse(c.tweetedAt))).length;
+      return { address, symbol, symbolOk: !!res && symbol === want, launchedAfter: launchedAfter(launchedAt, tweetMs), liquidityUsd: res?.pool.liquidityUsd ?? 0, calls: real, flagged: flagged.includes(address) };
+    }));
+    const pick = pickAmong(rows);
+    const short = (a: string) => `${a.slice(0, 4)}…${a.slice(-4)}`;
+    const fmt = (n: number) => (n >= 1e6 ? `$${(n / 1e6).toFixed(1)}M` : n >= 1e3 ? `$${Math.round(n / 1e3)}K` : `$${Math.round(n)}`);
+    const listed = rows.filter((r) => r.symbolOk);
+    const facts = listed.map((r) => `${short(r.address)}: ${r.calls} call${r.calls === 1 ? "" : "s"} seen, ${fmt(r.liquidityUsd)} liq${r.flagged ? ", author marks it ❌" : ""}`).join("; ");
+    const chosen = rows.find((r) => r.address === pick.picked);
+    const head = pick.confident && chosen
+      ? `This tweet lists ${rows.length} contracts for ${q.toUpperCase()}. Showing ${short(chosen.address)} (${pick.reason})${chosen.flagged ? ", even though the author marks it as fake" : ""}.`
+      : `This tweet lists ${rows.length} contracts for ${q.toUpperCase()} and the data does not clearly favour one. Check the pill next to each contract.`;
+    console.info(`[calltrace] ${q} on tweet ${tweetId ?? "?"}: ${rows.length} CAs, picked ${pick.picked ?? "none"} (${pick.reason})`);
+    return { ...pick, note: facts ? `${head} ${facts}.` : head };
   };
 
   // Cashtag without a CA in the tweet: the token this author called before with that symbol.
@@ -176,7 +226,8 @@ export function createApp(
     const hintHandle = (c.req.query("handle") ?? "").trim().replace(/^@/, "");
     const hintTweet = (c.req.query("tweet") ?? "").trim();
     const multi = !caHint && c.req.query("multi") === "1";
-    const result = await resolveWithContext(q, caHint, hintHandle, TWEET_ID.test(hintTweet) ? hintTweet : undefined, resolveCache, multi);
+    const { cands, flagged } = parseCands(c.req.query("cands"), c.req.query("flagged"));
+    const result = await resolveWithContext(q, caHint, hintHandle, TWEET_ID.test(hintTweet) ? hintTweet : undefined, resolveCache, multi || cands.length > 1, cands, flagged);
     if (!result) return c.json({ error: "not found", attribution: ATTRIBUTION }, 404);
     // ambiguous = the UI should show "did you mean" with the alternatives.
     const ambiguous = result.confidence !== "high";
@@ -207,7 +258,7 @@ export function createApp(
       let priceAtTweet: number | null = null;
       try { priceAtTweet = (await withTimeout(sinceP, PART_MS.since, "price history"))?.priceAtTweet ?? null; } catch { /* recorded without a price; filled later */ }
       // A token that launched after the tweet is a mis-resolution: never record it as a call.
-      if (validTweet && !multi && !launchedAfter(launchedAt, t * 1000)) {
+      if (validTweet && !multi && !(cands.length > 1 && result.confidence !== "high") && !launchedAfter(launchedAt, t * 1000)) {
         await store.upsertCall({
           tweetId,
           handle,
@@ -536,12 +587,13 @@ export function createApp(
     const caParam = c.req.query("ca")?.trim();
     const caHint = caParam && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(caParam) ? caParam : undefined;
     const pillHandle = (c.req.query("handle") ?? "").trim().replace(/^@/, "");
-    const multi = !caHint && c.req.query("multi") === "1";
+    const { cands: pillCands, flagged: pillFlagged } = parseCands(c.req.query("cands"), c.req.query("flagged"));
+    const multi = !caHint && (c.req.query("multi") === "1" || pillCands.length > 1);
     const t = snowflakeToUnix(tweetId)!;
     let body: { changePct: number | null; pool?: string; ambiguous?: boolean };
     try {
-      body = await pillCache.wrap(`pill:${q.toLowerCase()}:${caHint ?? (multi ? "multi" : "")}:${tweetId}`, async () => {
-      const result = await resolveWithContext(q, caHint, pillHandle, tweetId, resolveCache, multi);
+      body = await pillCache.wrap(`pill:${q.toLowerCase()}:${caHint ?? (multi ? `multi:${pillCands.join(",")}` : "")}:${tweetId}`, async () => {
+      const result = await resolveWithContext(q, caHint, pillHandle, tweetId, resolveCache, multi, pillCands, pillFlagged);
       // Several tokens use this ticker and nothing in the tweet says which: say so on the pill.
       if (result && result.confidence !== "high") return { changePct: null, ambiguous: true };
       if (!result || isMajor(result.pool.name.split(" / ")[0])) return { changePct: null };
