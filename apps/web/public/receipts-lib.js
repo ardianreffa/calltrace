@@ -33,7 +33,8 @@ export function saversHtml(savers) {
 
 // One receipt as a card ("a screenshot that cannot be faked").
 export function receiptCard(r, { big = false } = {}) {
-  return `<article class="rc${big ? " big" : ""}">
+  const link = !big && r.sig ? ` data-href="/r/${encodeURIComponent(r.sig)}" tabindex="0" role="link" aria-label="Open the receipt for @${esc(r.handle)} $${esc(r.symbol)}"` : "";
+  return `<article class="rc${big ? " big" : ""}"${link}>
     <div class="rc-top mono"><span>🧾 Receipt</span><span class="rc-chain">Solana</span></div>
     <div class="rc-who"><a href="${tweetUrl(r)}" target="_blank" rel="noopener">@${esc(r.handle)}</a> <span class="muted">called</span> <b>$${esc(r.symbol)}</b></div>
     <div class="rc-mc"><span class="mono muted">MC at the tweet</span><span>${usd(r.mcUsd)}</span></div>
@@ -44,6 +45,7 @@ export function receiptCard(r, { big = false } = {}) {
       ${r.sig ? `<dt class="mono">Saved</dt><dd>${esc(when(r.savedAt))} · by ${walletLink(r.saver)}</dd>` : ""}
     </dl>
     ${r.tweetText ? snapshotHtml(r, big) : ""}
+    ${r.imageType && r.sig ? attachmentHtml(r) : ""}
     ${big ? `<pre class="rc-memo">${esc(r.memo)}</pre>` : ""}
     <div class="rc-links">
       <a href="${tweetUrl(r)}" target="_blank" rel="noopener">Tweet ↗</a>
@@ -51,6 +53,33 @@ export function receiptCard(r, { big = false } = {}) {
       ${big ? "" : `<a href="/r/${encodeURIComponent(r.sig)}">Permalink</a>`}
     </div>
   </article>`;
+}
+
+// The saver's optional screenshot. Its sha256 is in the memo (img=), so it cannot be swapped later,
+// but Calltrace cannot check that it shows the real tweet: it is labelled as the saver's.
+export const attachmentUrl = (sig) => `${API}/receipts/${encodeURIComponent(sig)}/attachment`;
+export function attachmentHtml(r) {
+  return `<figure class="rc-att"><a href="${attachmentUrl(r.sig)}" target="_blank" rel="noopener"><img src="${attachmentUrl(r.sig)}" alt="Screenshot attached by the saver" loading="lazy" /></a>
+    <figcaption class="mono">Screenshot attached by the saver · not verified by Calltrace · sha256 in the memo</figcaption></figure>`;
+}
+
+// Whole wall cards open the permalink; links inside a card keep working on their own.
+export function linkCards(root) {
+  const go = (el, newTab) => { const href = el.dataset.href; if (href) newTab ? window.open(href, "_blank", "noopener") : (location.href = href); };
+  root.addEventListener("click", (e) => {
+    if (e.target.closest("a, button") || getSelection()?.toString()) return;
+    const card = e.target.closest(".rc[data-href]");
+    if (card) go(card, e.metaKey || e.ctrlKey);
+  });
+  root.addEventListener("keydown", (e) => {
+    const card = e.target.closest?.(".rc[data-href]");
+    if (card && e.target === card && e.key === "Enter") go(card, false);
+  });
+}
+
+export async function sha256Bytes(buf) {
+  const d = await crypto.subtle.digest("SHA-256", buf);
+  return [...new Uint8Array(d)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 // The tweet text as X served it when the receipt was saved. Its sha256 is in the on-chain memo;

@@ -17,7 +17,7 @@
         },
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'self'; img-src 'self' data:; connect-src 'self' https://calltrace-nine.vercel.app; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+          "value": "default-src 'self'; img-src 'self' data: blob: https://calltrace-nine.vercel.app; connect-src 'self' https://calltrace-nine.vercel.app; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
         }
       ]
     },
@@ -34,7 +34,7 @@
   "rewrites": [
     {
       "source": "/r/:sig",
-      "destination": "/r.html"
+      "destination": "https://calltrace-nine.vercel.app/r/:sig"
     },
     {
       "source": "/receipts",

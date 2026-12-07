@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { createHash } from "node:crypto";
 import { createApp } from "../src/app.js";
 import { MEMO_V1, MemoryReceipts, base58Decode, buildMemo, parseMemo } from "../src/receipts.js";
 import { MemoryStore } from "../src/store.js";
@@ -40,7 +41,7 @@ describe("memo", () => {
   it("round-trips the receipt fields", () => {
     const memo = buildMemo({ ...fields, mcUsd: 280_123.4 });
     expect(memo).toBe(`ct:v1|@kol|$WIF|${WIF}|mc=280123|tweet=${TWEET}|${AT}`);
-    expect(parseMemo(memo)).toEqual({ ...fields, mcUsd: 280123 });
+    expect(parseMemo(memo)).toEqual({ ...fields, mcUsd: 280123, imageSha256: null });
     const withText = buildMemo({ ...fields, textSha256: textHash(TEXT) });
     expect(withText.endsWith(`|txt=${textHash(TEXT)}`)).toBe(true);
     expect(parseMemo(withText)?.textSha256).toBe(textHash(TEXT));
@@ -180,4 +181,47 @@ describe("receipt routes", () => {
     const no = await app.request("/calllog?handle=kol", { headers: { origin: "https://calltrace-web.vercel.app" } });
     expect(no.headers.get("access-control-allow-origin")).toBeNull();
   });
+});
+
+describe("receipt image and attachment", () => {
+  const PNG = Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...new Array(200).fill(7)]);
+  const hash = createHash("sha256").update(PNG).digest("hex");
+  const index = async (app: ReturnType<typeof setup>["app"]) =>
+    (await app.request("/receipts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sig: SIG }) })).json();
+
+  it("puts the img hash in the memo and parses it back", () => {
+    const memo = buildMemo({ ...fields, imageSha256: hash });
+    expect(memo.endsWith(`|img=${hash}`)).toBe(true);
+    expect(parseMemo(memo)?.imageSha256).toBe(hash);
+  });
+
+  it("accepts the screenshot only when its sha256 matches the memo", async () => {
+    const { app } = setup(buildMemo({ ...fields, imageSha256: hash }));
+    await index(app);
+    const bad = await app.request(`/receipts/${SIG}/attachment`, { method: "POST", headers: { "content-type": "image/png" }, body: Uint8Array.from([...PNG, 9]) });
+    expect(bad.status).toBeGreaterThanOrEqual(400);
+    const good = await app.request(`/receipts/${SIG}/attachment`, { method: "POST", headers: { "content-type": "image/png" }, body: PNG });
+    expect(good.status).toBe(200);
+    const got = await app.request(`/receipts/${SIG}/attachment`);
+    expect(got.headers.get("content-type")).toBe("image/png");
+    expect([...new Uint8Array(await got.arrayBuffer())]).toEqual([...PNG]);
+    expect((await (await app.request(`/receipts/${SIG}`)).json()).receipt.imageType).toBe("png");
+  });
+
+  it("refuses a screenshot when the memo has no img hash", async () => {
+    const { app } = setup(buildMemo(fields));
+    await index(app);
+    const res = await app.request(`/receipts/${SIG}/attachment`, { method: "POST", headers: { "content-type": "image/png" }, body: PNG });
+    expect(res.status).toBeGreaterThanOrEqual(400);
+  });
+
+  it("renders the share image as a PNG", async () => {
+    const { app } = setup(buildMemo({ ...fields, textSha256: textHash(TEXT) }));
+    await index(app);
+    const res = await app.request(`/receipts/${SIG}/image.png`);
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-type")).toBe("image/png");
+    const b = new Uint8Array(await res.arrayBuffer());
+    expect([...b.slice(0, 4)]).toEqual([0x89, 0x50, 0x4e, 0x47]);
+  }, 30_000);
 });

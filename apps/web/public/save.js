@@ -1,4 +1,4 @@
-import { API, ATTRIBUTION, esc, receiptCard, saversHtml, signReceipt, solscanTx, watchWallets } from "./receipts-lib.js";
+import { API, ATTRIBUTION, esc, receiptCard, saversHtml, sha256Bytes, signReceipt, solscanTx, watchWallets } from "./receipts-lib.js";
 
 // The tweet to save: from the Calltrace card (?tweet=&handle=&ca=) or a pasted link (?url= or the form).
 const q = new URLSearchParams(location.search);
@@ -9,6 +9,37 @@ const $choices = document.getElementById("choices");
 const $draft = document.getElementById("draft");
 const $wallets = document.getElementById("wallets");
 const $status = document.getElementById("status");
+const $attach = document.getElementById("attach");
+const $shot = document.getElementById("shot");
+const $shotprev = document.getElementById("shotprev");
+const MAX_SHOT = 1.5 * 1024 * 1024;
+let shot = null; // { bytes, hash, type }
+
+// PNG/JPG magic bytes, same check as the backend.
+const shotType = (b) => (b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47 ? "png" : b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff ? "jpg" : null);
+$shot.addEventListener("change", async () => {
+  shot = null;
+  $shotprev.innerHTML = "";
+  const f = $shot.files?.[0];
+  if (!f) return;
+  if (f.size > MAX_SHOT) { $shotprev.innerHTML = `<p class="err small">That file is ${(f.size / 1048576).toFixed(1)} MB. The limit is 1.5 MB.</p>`; $shot.value = ""; return; }
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  const type = shotType(bytes);
+  if (!type) { $shotprev.innerHTML = `<p class="err small">Only PNG or JPG images.</p>`; $shot.value = ""; return; }
+  shot = { bytes, type, hash: await sha256Bytes(bytes) };
+  $shotprev.innerHTML = `<img src="${URL.createObjectURL(f)}" alt="Your screenshot" /><p class="muted small mono">sha256 ${shot.hash.slice(0, 16)}… goes into the memo</p>`;
+});
+
+async function uploadShot(sig) {
+  for (let i = 0; i < 3; i++) {
+    const res = await fetch(`${API}/receipts/${encodeURIComponent(sig)}/attachment`, { method: "POST", headers: { "content-type": shot.type === "png" ? "image/png" : "image/jpeg" }, body: shot.bytes });
+    if (res.ok) return true;
+    if (res.status < 500 && res.status !== 404) return false;
+    await sleep(1500);
+  }
+  return false;
+}
+
 const say = (html, cls = "") => { $status.className = `rstatus ${cls}`; $status.innerHTML = html; };
 const TWEET_URL = /^https?:\/\/(?:www\.|mobile\.)?(?:x|twitter)\.com\/([A-Za-z0-9_]{1,15})\/status\/(\d{15,20})/;
 
@@ -16,6 +47,7 @@ function draftParams() {
   const p = new URLSearchParams();
   if (target.tweet && target.handle) { p.set("tweet", target.tweet); p.set("handle", target.handle); } else p.set("url", target.url);
   if (target.ca) p.set("ca", target.ca);
+  if (shot) p.set("img", shot.hash);
   return p;
 }
 async function getDraft() {
@@ -66,8 +98,14 @@ async function save(wallet) {
     const { sig } = await signReceipt(wallet, d.memo, d.blockhash, d.memoProgram, sendSigned);
     say(`Sent. Waiting for Solana to confirm (usually a few seconds)… <a href="${solscanTx(sig)}" target="_blank" rel="noopener">Solscan ↗</a>`);
     const r = await confirmAndIndex(sig, d.lastValidBlockHeight);
-    say(`Saved on Solana. <a href="/r/${encodeURIComponent(r.sig)}">Open the receipt</a> · <a href="${solscanTx(r.sig)}" target="_blank" rel="noopener">View on Solscan ↗</a> · <a href="/receipts">Receipts wall</a>`, "ok");
+    let shotNote = "";
+    if (shot) {
+      say("Saved on Solana. Uploading your screenshot…");
+      shotNote = (await uploadShot(r.sig)) ? " Screenshot attached." : " The screenshot could not be uploaded (the receipt itself is saved).";
+    }
+    say(`Saved on Solana. <a href="/r/${encodeURIComponent(r.sig)}">Open the receipt</a> · <a href="${solscanTx(r.sig)}" target="_blank" rel="noopener">View on Solscan ↗</a> · <a href="/receipts">Receipts wall</a>${esc(shotNote)}`, "ok");
     $wallets.hidden = true;
+    $attach.hidden = true;
   } catch (err) {
     const msg = err?.message || String(err);
     const rejected = /reject|cancel|denied|declined/i.test(msg);
@@ -101,6 +139,7 @@ function showWallets() {
 async function load() {
   $choices.hidden = true;
   $wallets.hidden = true;
+  $attach.hidden = true;
   say("");
   $draft.innerHTML = `<p class="muted">Checking the tweet with X and loading CoinGecko data…</p>`;
   try {
@@ -115,6 +154,7 @@ async function load() {
     }
     target = { tweet: d.fields.tweetId, handle: d.fields.handle, ca: d.fields.tokenAddress, url: "" };
     preview(d);
+    $attach.hidden = false;
     showWallets();
   } catch (err) {
     $draft.innerHTML = `<p class="err">${esc(err.message)}</p>`;

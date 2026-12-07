@@ -25,6 +25,12 @@
     </form>
     <div id="choices" class="rwallets" hidden></div>
     <div id="draft" class="rbox"></div>
+    <div id="attach" class="rattach" hidden>
+      <label for="shot" class="mono small">Screenshot (optional)</label>
+      <input id="shot" type="file" accept="image/png,image/jpeg" />
+      <p class="muted small">PNG or JPG, up to 1.5 MB. Shown on the receipt as "attached by the saver": its sha256 goes into the memo so it cannot be swapped later, but Calltrace cannot check what it shows.</p>
+      <div id="shotprev"></div>
+    </div>
     <div id="wallets" class="rwallets" hidden></div>
     <p id="status" class="rstatus" role="status" aria-live="polite"></p>
     <p class="muted small">You pay only the Solana network fee: about 0.000006 SOL (base fee plus a tiny priority fee so it lands). Your wallet shows the exact amount; nothing else is sent. This records what a public tweet said; it is not an accusation.</p>

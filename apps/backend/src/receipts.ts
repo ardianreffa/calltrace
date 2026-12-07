@@ -21,6 +21,7 @@ export interface ReceiptFields {
   tweetId: string;
   tweetedAt: string; // ISO, from the tweet id
   textSha256?: string | null; // sha256 of the tweet text (normalised) as X served it when saved
+  imageSha256?: string | null; // sha256 of a screenshot the saver attaches (optional, unverified)
 }
 
 export interface Receipt extends ReceiptFields {
@@ -29,6 +30,7 @@ export interface Receipt extends ReceiptFields {
   savedAt: string; // block time (ISO)
   memo: string;
   tweetText?: string | null; // the tweet text as X served it (oEmbed), when its hash matches the memo
+  imageType?: "png" | "jpg" | null; // set once the saver uploaded the screenshot whose hash is in the memo
 }
 
 export const cleanSymbol = (s: string) => s.replace(/^\$/, "").replace(/[^A-Za-z0-9._-]/g, "").slice(0, 20);
@@ -37,14 +39,22 @@ export const cleanSymbol = (s: string) => s.replace(/^\$/, "").replace(/[^A-Za-z
 export function buildMemo(f: ReceiptFields): string {
   const parts = [MEMO_PREFIX, `@${f.handle}`, `$${cleanSymbol(f.symbol) || "?"}`, f.tokenAddress, `mc=${f.mcUsd === null ? "na" : Math.round(f.mcUsd)}`, `tweet=${f.tweetId}`, f.tweetedAt];
   if (f.textSha256) parts.push(`txt=${f.textSha256}`);
+  if (f.imageSha256) parts.push(`img=${f.imageSha256}`);
   return parts.join("|");
 }
 
 export function parseMemo(memo: string): ReceiptFields | null {
   const p = memo.trim().split("|");
-  if ((p.length !== 7 && p.length !== 8) || p[0] !== MEMO_PREFIX) return null;
-  const textSha256 = p.length === 8 ? p[7].replace(/^txt=/, "") : null;
-  if (textSha256 !== null && !/^[0-9a-f]{64}$/.test(textSha256)) return null;
+  if (p.length < 7 || p.length > 9 || p[0] !== MEMO_PREFIX) return null;
+  // Optional key=value fields after the tweet time: txt= (tweet text hash), img= (screenshot hash).
+  const extra = new Map<string, string>();
+  for (const kv of p.slice(7)) {
+    const m = kv.match(/^(txt|img)=([0-9a-f]{64})$/);
+    if (!m || extra.has(m[1])) return null;
+    extra.set(m[1], m[2]);
+  }
+  const textSha256 = extra.get("txt") ?? null;
+  const imageSha256 = extra.get("img") ?? null;
   const handle = p[1].replace(/^@/, "");
   const symbol = p[2].replace(/^\$/, "");
   const tokenAddress = p[3];
@@ -58,7 +68,7 @@ export function parseMemo(memo: string): ReceiptFields | null {
   // The time must be the tweet id's own time, so a receipt cannot backdate a call.
   const sec = snowflakeToUnix(tweetId);
   if (sec === null || new Date(sec * 1000).toISOString() !== tweetedAt) return null;
-  return { handle, symbol, tokenAddress, mcUsd, tweetId, tweetedAt, textSha256 };
+  return { handle, symbol, tokenAddress, mcUsd, tweetId, tweetedAt, textSha256, imageSha256 };
 }
 
 const ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
@@ -192,6 +202,9 @@ export interface ReceiptStore {
   byTweet(tweetId: string, tokenAddress: string, limit: number): Promise<Receipt[]>;
   byHandle(handle: string, limit: number): Promise<Receipt[]>;
   recent(limit: number): Promise<Receipt[]>;
+  // Screenshot attached by the saver (bytes already checked against the memo's img= hash).
+  putImage(sig: string, bytes: Uint8Array, type: "png" | "jpg"): Promise<void>;
+  getImage(sig: string): Promise<{ bytes: Uint8Array; type: "png" | "jpg" } | null>;
 }
 
 export class MemoryReceipts implements ReceiptStore {
@@ -203,6 +216,12 @@ export class MemoryReceipts implements ReceiptStore {
   async byTweet(tweetId: string, tokenAddress: string, limit: number) { return this.sorted().filter((r) => r.tweetId === tweetId && r.tokenAddress === tokenAddress).slice(0, limit); }
   async byHandle(handle: string, limit: number) { return this.sorted().filter((r) => r.handle.toLowerCase() === handle.toLowerCase()).slice(0, limit); }
   async recent(limit: number) { return this.sorted().slice(0, limit); }
+  private images = new Map<string, { bytes: Uint8Array; type: "png" | "jpg" }>();
+  async putImage(sig: string, bytes: Uint8Array, type: "png" | "jpg") {
+    this.images.set(sig, { bytes, type });
+    const r = this.rows.get(sig); if (r) r.imageType = type;
+  }
+  async getImage(sig: string) { return this.images.get(sig) ?? null; }
 }
 
 export class SupabaseReceipts implements ReceiptStore {
@@ -235,11 +254,12 @@ export class SupabaseReceipts implements ReceiptStore {
     return true;
   }
   private async select(filter: Record<string, string>, limit: number): Promise<Receipt[]> {
-    const cols = "sig,tweet_id,handle,token_address,symbol,mc_usd,tweeted_at,saver,saved_at,memo" + (this.noTextColumns ? "" : ",tweet_text,text_sha256");
+    const cols = "sig,tweet_id,handle,token_address,symbol,mc_usd,tweeted_at,saver,saved_at,memo" + (this.noTextColumns ? "" : ",tweet_text,text_sha256") + (this.noImageColumn ? "" : ",image_type");
     const q = new URLSearchParams({ select: cols, order: "saved_at.desc", ...filter, limit: String(limit) });
     const res = await this.fetchImpl(`${this.url}/rest/v1/receipts?${q}`, { headers: this.headers() });
     if (!res.ok) {
       const body = await res.text();
+      if (!this.noImageColumn && /image_type/.test(body) && this.imageMissing(res.status, body)) return this.select(filter, limit);
       if (!this.noTextColumns && this.textMissing(res.status, body)) return this.select(filter, limit);
       throw new Error(`supabase receipts ${res.status}: ${body.slice(0, 160)}`);
     }
@@ -247,7 +267,8 @@ export class SupabaseReceipts implements ReceiptStore {
       sig: r.sig, tweetId: r.tweet_id, handle: r.handle, tokenAddress: r.token_address, symbol: r.symbol,
       mcUsd: r.mc_usd === null ? null : Number(r.mc_usd), tweetedAt: new Date(r.tweeted_at).toISOString(),
       saver: r.saver, savedAt: new Date(r.saved_at).toISOString(), memo: r.memo,
-      tweetText: r.tweet_text ?? null, textSha256: r.text_sha256 ?? null,
+      tweetText: r.tweet_text ?? null, textSha256: r.text_sha256 ?? null, imageType: r.image_type ?? null,
+      imageSha256: parseMemo(r.memo)?.imageSha256 ?? null,
     }));
   }
   async get(sig: string) { return (await this.select({ sig: `eq.${sig}` }, 1))[0] ?? null; }
@@ -257,6 +278,42 @@ export class SupabaseReceipts implements ReceiptStore {
     return safe ? this.select({ handle: `ilike.${safe}` }, limit) : [];
   }
   async recent(limit: number) { return this.select({}, limit); }
+
+  // Private Storage bucket; images are served through the backend, never by a public bucket URL.
+  private static BUCKET = "receipt-images";
+  private async ensureBucket() {
+    await this.fetchImpl(`${this.url}/storage/v1/bucket`, { method: "POST", headers: this.headers(), body: JSON.stringify({ id: SupabaseReceipts.BUCKET, name: SupabaseReceipts.BUCKET, public: false, file_size_limit: 2_000_000, allowed_mime_types: ["image/png", "image/jpeg"] }) }).catch(() => null);
+  }
+  async putImage(sig: string, bytes: Uint8Array, type: "png" | "jpg") {
+    const path = `${this.url}/storage/v1/object/${SupabaseReceipts.BUCKET}/${sig}.${type}`;
+    const put = () => this.fetchImpl(path, { method: "POST", headers: { ...this.headers({ "x-upsert": "true" }), "content-type": type === "png" ? "image/png" : "image/jpeg" }, body: Buffer.from(bytes) });
+    let res = await put();
+    if (!res.ok && /bucket|not found/i.test(await res.clone().text())) { await this.ensureBucket(); res = await put(); }
+    if (!res.ok) throw new Error(`supabase storage ${res.status}: ${(await res.text()).slice(0, 160)}`);
+    if (this.noImageColumn) return;
+    const q = new URLSearchParams({ sig: `eq.${sig}` });
+    const patch = await this.fetchImpl(`${this.url}/rest/v1/receipts?${q}`, { method: "PATCH", headers: this.headers({ prefer: "return=minimal" }), body: JSON.stringify({ image_type: type }) });
+    if (!patch.ok) {
+      const body = await patch.text();
+      if (this.imageMissing(patch.status, body)) return;
+      throw new Error(`supabase receipts image ${patch.status}: ${body.slice(0, 160)}`);
+    }
+  }
+  async getImage(sig: string) {
+    const r = await this.get(sig);
+    if (!r?.imageType) return null;
+    const res = await this.fetchImpl(`${this.url}/storage/v1/object/${SupabaseReceipts.BUCKET}/${sig}.${r.imageType}`, { headers: this.headers() });
+    if (!res.ok) return null;
+    return { bytes: new Uint8Array(await res.arrayBuffer()), type: r.imageType };
+  }
+  // True once a request shows migration 0008 (image_type column) has not been run.
+  noImageColumn = false;
+  private imageMissing(status: number, body: string) {
+    if (!((status === 400 || status === 404) && /42703|PGRST204|column/i.test(body))) return false;
+    console.warn("[calltrace] receipts table has no image_type column yet: run supabase/migrations/0008_receipt_image.sql");
+    this.noImageColumn = true;
+    return true;
+  }
 }
 
 export function receiptsFromEnv(): ReceiptStore {

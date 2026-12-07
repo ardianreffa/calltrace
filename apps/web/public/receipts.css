@@ -28,7 +28,26 @@
 .rattr { margin-top: 30px; }
 
 /* the receipt card: a paper-like slip on the dark page */
-.rc { position: relative; padding: 18px 18px 14px; border-radius: 16px; background: linear-gradient(180deg, #0d120a, #070906); border: 1px solid rgba(255,255,255,.12); box-shadow: 0 18px 48px rgba(0,0,0,.4); }
+.rc { position: relative; overflow: hidden; padding: 18px 18px 14px; border-radius: 16px; border: 1px solid rgba(255,255,255,.12); box-shadow: 0 18px 48px rgba(0,0,0,.4);
+  /* same look as the share image and the landing's Real cases: thin green stripes fading in from the left, green glow on the right */
+  background:
+    radial-gradient(60% 70% at 88% 50%, rgba(141,198,63,.24), transparent 70%),
+    linear-gradient(90deg, #050605 0%, rgba(5,6,5,.86) 25%, rgba(5,6,5,0) 62%),
+    repeating-linear-gradient(90deg, rgba(141,198,63,.10) 0 2px, transparent 2px 12px),
+    #050605; }
+.rc > * { position: relative; }
+.rgrid .rc { cursor: pointer; transition: border-color .15s, transform .15s; }
+.rgrid .rc:hover { border-color: rgba(141,198,63,.55); transform: translateY(-2px); }
+.rgrid .rc:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.rc-att { margin: 0 0 14px; }
+.rc-att img { display: block; width: 100%; max-height: 520px; object-fit: contain; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: #000; }
+.rgrid .rc-att img { max-height: 180px; object-fit: cover; object-position: top; }
+.rc-att figcaption { margin-top: 6px; font-size: 9.5px; color: rgba(255,255,255,.5); }
+.rshare { display: flex; flex-wrap: wrap; gap: 10px; }
+.rattach { margin: 4px 0 14px; }
+.rattach label { display: block; margin: 0 0 6px; color: rgba(255,255,255,.6); }
+.rattach input[type=file] { font: 400 13px var(--sans); color: rgba(255,255,255,.75); }
+.rattach img { display: block; max-width: 100%; max-height: 240px; margin-top: 10px; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); }
 .rc-top { display: flex; justify-content: space-between; font-size: 11px; color: var(--green-l); margin-bottom: 12px; }
 .rc-chain { color: rgba(255,255,255,.55); border: 1px solid rgba(255,255,255,.18); border-radius: 999px; padding: 2px 8px; }
 .rc-who { font-size: 20px; letter-spacing: -.02em; margin-bottom: 10px; }

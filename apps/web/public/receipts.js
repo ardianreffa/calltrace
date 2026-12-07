@@ -1,9 +1,10 @@
-import { API, ATTRIBUTION, esc, receiptCard } from "./receipts-lib.js";
+import { API, ATTRIBUTION, esc, linkCards, receiptCard } from "./receipts-lib.js";
 
 const $grid = document.getElementById("grid");
 const $handle = document.getElementById("handle");
 const handle = (new URLSearchParams(location.search).get("handle") ?? "").replace(/^@/, "");
 document.getElementById("attr").innerHTML = ATTRIBUTION;
+linkCards($grid);
 
 document.getElementById("filter").addEventListener("submit", (e) => {
   e.preventDefault();

@@ -22,6 +22,8 @@ export class TtlCache<V> {
     this.store.set(key, { value, expires: this.now() + ttlMs });
   }
 
+  delete(key: string) { this.store.delete(key); }
+
   get(key: string): V | undefined {
     const hit = this.store.get(key);
     return hit && hit.expires > this.now() ? hit.value : undefined;

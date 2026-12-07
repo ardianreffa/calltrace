@@ -18,6 +18,8 @@ import { isMajor } from "./majors.js";
 import { contextHint, launchedAfter, pickAmong, type MultiCand } from "./context.js";
 import { fetchExitLiquidity, type ExitLiquidity } from "./exitliq.js";
 import { MEMO_V1, blockHeight, buildMemo, cleanSymbol, inspectReceiptTx, isAddress, isSignature, latestBlockhash, sendRaw, parseMemo, readMemoTx, receiptsFromEnv, type Receipt, type ReceiptFields, type ReceiptStore } from "./receipts.js";
+import { receiptPng, SITE } from "./og/receipt.js";
+import { createHash } from "node:crypto";
 import { HANDLE, TWEET_ID, buildTimeline, parseSignals, snowflakeToUnix, type Timeline } from "./timeline.js";
 
 const MAX_SIGHTINGS = 25;
@@ -858,6 +860,8 @@ export function createApp(
     let handle = (c.req.query("handle") ?? "").trim().replace(/^@/, "");
     let ca = (c.req.query("ca") ?? "").trim();
     const url = (c.req.query("url") ?? "").trim();
+    const img = (c.req.query("img") ?? "").trim().toLowerCase();
+    if (img && !/^[0-9a-f]{64}$/.test(img)) return c.json({ error: "img must be a sha256 hex" }, 400);
     if (url) {
       const m = url.match(TWEET_URL);
       if (!m) return c.json({ error: "paste a tweet link like https://x.com/name/status/123..." }, 400);
@@ -882,7 +886,8 @@ export function createApp(
       return c.json({ error: "Solana RPC is not answering, try again" }, 502);
     }
     const [existing, caller] = await Promise.all([receipts.byTweet(tweetId, ca, 20).catch(() => []), callerWallet(f.handle)]);
-    const { tweetText, ...fields } = f;
+    const { tweetText, ...rest } = f;
+    const fields = { ...rest, imageSha256: img || null };
     const savers = existing.map((r) => ({ saver: r.saver, sig: r.sig, savedAt: r.savedAt }));
     return c.json({ memo: buildMemo(fields), fields, tweetText, callerWallet: caller, savers, blockhash: bh.blockhash, lastValidBlockHeight: bh.lastValidBlockHeight, memoProgram: MEMO_V1, cluster: "mainnet-beta", saved: existing.length, attribution: ATTRIBUTION });
   });
@@ -989,6 +994,80 @@ export function createApp(
     const [withWallet] = await withCallerWallets([r]);
     const others = await receipts.byTweet(r.tweetId, r.tokenAddress, 20).catch(() => []);
     return c.json({ receipt: withWallet, savers: others.map((x) => ({ saver: x.saver, sig: x.sig, savedAt: x.savedAt })), attribution: ATTRIBUTION });
+  });
+
+  // POST /receipts/<sig>/attachment  (raw PNG or JPEG body, up to 1.5 MB)  The saver's optional
+  // screenshot. Accepted only when its sha256 equals the img= hash in the receipt's on-chain memo,
+  // so nobody can attach or swap an image later. It is shown as "attached by the saver": Calltrace
+  // cannot verify what the picture shows.
+  app.post("/receipts/:sig/attachment", async (c) => {
+    const sig = c.req.param("sig");
+    if (!isSignature(sig)) return c.json({ error: "invalid signature" }, 400);
+    const r = await receipts.get(sig);
+    if (!r) return c.json({ error: "receipt not found" }, 404);
+    const want = parseMemo(r.memo)?.imageSha256;
+    if (!want) return c.json({ error: "this receipt has no screenshot hash in its memo" }, 422);
+    if (r.imageType) return c.json({ ok: true, already: true });
+    const bytes = new Uint8Array(await c.req.arrayBuffer());
+    if (bytes.length < 100 || bytes.length > 1_500_000) return c.json({ error: "the image must be under 1.5 MB" }, 413);
+    const png = bytes[0] === 0x89 && bytes[1] === 0x50 && bytes[2] === 0x4e && bytes[3] === 0x47;
+    const jpg = bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+    if (!png && !jpg) return c.json({ error: "only PNG or JPG images" }, 415);
+    if (createHash("sha256").update(bytes).digest("hex") !== want) return c.json({ error: "this image is not the one whose hash is on Solana" }, 422);
+    await receipts.putImage(sig, bytes, png ? "png" : "jpg");
+    receiptImgCache.delete(`png:${sig}`);
+    return c.json({ ok: true });
+  });
+  app.get("/receipts/:sig/attachment", async (c) => {
+    const sig = c.req.param("sig");
+    if (!isSignature(sig)) return c.json({ error: "invalid signature" }, 400);
+    const img = await receipts.getImage(sig);
+    if (!img) return c.json({ error: "no attachment" }, 404);
+    return new Response(Buffer.from(img.bytes), { headers: { "content-type": img.type === "png" ? "image/png" : "image/jpeg", "cache-control": "public, max-age=86400, s-maxage=604800, immutable", "x-content-type-options": "nosniff", "content-security-policy": "default-src 'none'" } });
+  });
+
+  // GET /receipts/<sig>/image.png  The receipt as a 1200x630 PNG: the Download button, the X share
+  // card (og:image) and the gallery all use these same bytes.
+  const receiptImgCache = new TtlCache<Buffer>(60 * 60_000);
+  app.get("/receipts/:sig/image.png", async (c) => {
+    const sig = c.req.param("sig");
+    if (!isSignature(sig)) return c.json({ error: "invalid signature" }, 400);
+    const png = await receiptImgCache.wrap(`png:${sig}`, async () => {
+      const r = await receipts.get(sig);
+      return r ? receiptPng(r) : (null as unknown as Buffer);
+    });
+    if (!png) { receiptImgCache.delete(`png:${sig}`); return c.json({ error: "receipt not found" }, 404); }
+    return new Response(new Uint8Array(png), { headers: { "content-type": "image/png", "cache-control": "public, max-age=3600, s-maxage=86400", "access-control-allow-origin": "*" } });
+  });
+
+  // GET /r/<sig>  The receipt page with per-receipt share tags, so X shows the receipt image.
+  // The landing site rewrites /r/<sig> here; the page itself is the landing's r.html.
+  const pageCache = new TtlCache<string>(10 * 60_000);
+  app.get("/r/:sig", async (c) => {
+    const sig = c.req.param("sig");
+    const base = await pageCache.wrap("r.html", async () => {
+      const res = await webFetch(`https://${SITE}/r.html`, { signal: AbortSignal.timeout(4000) });
+      if (!res.ok) throw new Error(`r.html ${res.status}`);
+      return res.text();
+    }).catch(() => null);
+    if (!base) return c.redirect(`https://${SITE}/r.html?sig=${encodeURIComponent(sig)}`);
+    const r = isSignature(sig) ? await receipts.get(sig).catch(() => null) : null;
+    const esc = (x: string) => x.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
+    const api = new URL(c.req.url).origin;
+    const title = r ? `@${r.handle} called $${r.symbol} · Calltrace receipt on Solana` : "Calltrace receipt";
+    const desc = r ? `Saved on Solana: @${r.handle} called $${r.symbol}${r.mcUsd ? ` at about ${Math.round(r.mcUsd).toLocaleString("en-US")} USD market cap` : ""}. Verify the memo on Solscan.` : "A memecoin call saved on Solana with Calltrace.";
+    const meta = [
+      `<meta property="og:type" content="article" />`,
+      `<meta property="og:title" content="${esc(title)}" />`,
+      `<meta property="og:description" content="${esc(desc)}" />`,
+      `<meta property="og:url" content="https://${SITE}/r/${esc(sig)}" />`,
+      r ? `<meta property="og:image" content="${api}/receipts/${esc(sig)}/image.png" />` : "",
+      `<meta name="twitter:card" content="${r ? "summary_large_image" : "summary"}" />`,
+      `<meta name="twitter:title" content="${esc(title)}" />`,
+      r ? `<meta name="twitter:image" content="${api}/receipts/${esc(sig)}/image.png" />` : "",
+    ].filter(Boolean).join("\n  ");
+    const html = base.replace(/<title>[^<]*<\/title>/, `<title>${esc(title)}</title>\n  ${meta}`);
+    return c.html(html, 200, { "cache-control": "public, max-age=60, s-maxage=600" });
   });
 
   app.onError((err, c) => {

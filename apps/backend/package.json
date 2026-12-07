@@ -13,7 +13,9 @@
   },
   "dependencies": {
     "@hono/node-server": "^2.1.11",
-    "hono": "^4.13.23"
+    "@resvg/resvg-js": "^2.6.2",
+    "hono": "^4.13.23",
+    "satori": "^0.64.3"
   },
   "devDependencies": {
     "@types/node": "^26.6.11",
