@@ -53,6 +53,8 @@ export const CARD_CSS = `
   .ca{display:flex;align-items:center;margin-top:4px;font:400 10.5px ${MONO};color:rgba(255,255,255,.6);cursor:pointer}
   .copy{border:0;background:none;padding:2px 4px;cursor:pointer;color:#A6E05A;display:inline-flex;font:400 10px ${MONO}}
   .price{text-align:right;flex:none} .price .v{font-size:22px;line-height:1;font-weight:300;letter-spacing:-.03em} .price .d{font:500 10.5px ${MONO};margin-top:5px;letter-spacing:.04em}
+  .verdict{position:relative;margin:8px 0 0;font-size:11.5px;line-height:1.35;font-weight:500;color:rgba(255,255,255,.82);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .verdict.down{color:#FF8A75} .verdict.up{color:#A6E05A}
   .amb{position:relative;margin:10px 0 0;padding:8px 10px;border-radius:8px;border:1px solid rgba(245,184,61,.4);background:rgba(245,184,61,.08);font-size:11.5px;color:#F5B83D}
   .hero{margin:16px 0 0;padding:0 16px}
   .hero .lab{display:flex;justify-content:space-between;font-size:9.5px;color:rgba(255,255,255,.55)}
@@ -289,6 +291,36 @@ export function capLineHtml(st: SinceTweet, p: Pick<PoolSummary, "priceUsd" | "m
   const atCap = nowCap * (st.priceAtTweet / price);
   const cls = nowCap >= atCap ? "up" : "down";
   return `<div class="capline">Called at <b>${capUsd(atCap)} ${label}</b> → now <b class="${cls}">${capUsd(nowCap)} ${label}</b></div>`;
+}
+
+// One plain-English line at the top of the card for people new to crypto: what happened since
+// the tweet, built only from data the card already shows. Front-run stays an "indication".
+export function verdict(st: SinceTweet | null, fr: FrontRunCheck | null, ex: ExitLiquidity | null): { text: string; tone: "up" | "down" | "flat" } | null {
+  const c = st?.changePct ?? null;
+  const parts: string[] = [];
+  let tone: "up" | "down" | "flat" = "flat";
+  if (fr?.status === "sold_into_call") { parts.push("Indication: caller sold into it"); tone = "down"; }
+  else if (fr?.status === "bought_before") { parts.push("Indication: caller bought first"); tone = "down"; }
+  const loss = ex && ex.wallets >= 5 && ex.atLossPct !== null ? Math.round(ex.atLossPct) : null;
+  const buyers = loss === null ? null : loss >= 50 ? `${loss}% of buyers losing` : loss <= 30 ? "most buyers in profit" : "buyers mixed";
+  let price: string | null = null;
+  if (c !== null && Number.isFinite(c)) {
+    if (c >= 100) price = `Up ${(1 + c / 100).toFixed(c >= 900 ? 0 : 1)}x since this tweet`;
+    else if (c >= 10) price = `Up ${Math.round(c)}% since this tweet`;
+    else if (c > -10) price = "About flat since this tweet";
+    else price = `Down ${Math.round(-c)}% since this tweet`;
+    if (!parts.length) tone = c >= 10 ? "up" : c <= -10 ? "down" : "flat";
+  }
+  if (parts.length) { const p2 = price?.replace(" since this tweet", ""); const second = buyers ?? (p2 ? p2[0].toLowerCase() + p2.slice(1) : null); if (second) parts.push(second); }
+  else if (price) { parts.push(price); if (buyers) parts.push(buyers); }
+  if (!parts.length) return null;
+  if (loss !== null && loss >= 50) tone = "down";
+  return { text: parts.join(" · "), tone };
+}
+
+export function verdictHtml(st: SinceTweet | null, fr: FrontRunCheck | null, ex: ExitLiquidity | null): string {
+  const v = verdict(st, fr, ex);
+  return v ? `<div class="verdict ${v.tone}" title="${escapeHtml(v.text)}">${escapeHtml(v.text)}</div>` : "";
 }
 
 export function heroHtml(st: SinceTweet | null, error: string | null, badges = "", who?: string, pool?: Pick<PoolSummary, "priceUsd" | "marketCapUsd" | "fdvUsd">): string {

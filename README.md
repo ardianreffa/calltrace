@@ -24,9 +24,23 @@ Built for **Long Tail: A Solana Hackathon** (CoinGecko API x Superteam), Consume
 3. Click **Load unpacked** and pick the unzipped `calltrace` folder.
 4. Open x.com (refresh tabs that were already open) and hover any `$ticker` or Solana contract address.
 
+## Try it in 2 minutes
+
+After installing, open these real tweets and hover the `$ticker` or the TRACE pill:
+
+| What to look for | Tweet |
+| --- | --- |
+| A call that worked: `$Suzy` called early, up about 10x since the tweet | https://x.com/Esee06257/status/2128829962237165605 |
+| Front-run indication, **sold into the call**: the caller's wallet bought minutes before the tweet and sold after it (Solscan links in Details) | https://x.com/sh4vwty/status/2127618547975426400 |
+| Front-run indication, **holding before the tweet**: about $13.8K of `$TIGRINO` bought before the call, down 99% since | https://x.com/imsheepsol/status/2101171734749839495 |
+| Call Log on a profile: the chip under the name shows the calls seen, the median result and the front-run count | https://x.com/imsheepsol |
+
+Numbers move with the market; the ones above are from 7 Dec 2026.
+
 ## What it does
 
 - **Pill next to every cashtag / CA**: `TRACE · −62% · 70% at loss`, the price change since this tweet, at a glance.
+- **One-line verdict for newcomers** at the top of the card, e.g. "Indication: caller sold into it · 68% of buyers losing" or "Up 2.1x since this tweet · most buyers in profit", built from the same numbers shown below it.
 - **Hover card**: price since the tweet (the tweet time comes from its id, so it cannot be faked), market cap at the call vs now, peak after the tweet, liquidity, volume, holders and mint/freeze authority, first buyers on-chain, and the Exit Liquidity Meter (wallets that bought after the tweet and how many are at a loss).
 - **Front-run indication**: when the caller has a publicly attributed wallet, the card shows whether it bought before the tweet and sold into it, with a Solscan link for every trade.
 - **Call Log on X profiles**: the Solana calls Calltrace has seen from that account, median result, and front-run indications.

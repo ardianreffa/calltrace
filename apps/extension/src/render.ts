@@ -1,7 +1,7 @@
 // The token card's body and its interactive bits, shared by the floating card (content script)
 // and the Chrome side panel, so both always show the same data the same way.
 
-import { badgesHtml, brandHtml, callersHtml, chartHtml, detailsToggleHtml, earlierHtml, escapeHtml, exitLiquidityHtml, firstBuyersHtml, firstCallerHtml, footHtml, frontRunHtml, heroHtml, poolHtml, safetyHtml, statsHtml, tokenHtml } from "./card";
+import { badgesHtml, brandHtml, callersHtml, chartHtml, verdictHtml, detailsToggleHtml, earlierHtml, escapeHtml, exitLiquidityHtml, firstBuyersHtml, firstCallerHtml, footHtml, frontRunHtml, heroHtml, poolHtml, safetyHtml, statsHtml, tokenHtml } from "./card";
 import { shortDate } from "./format";
 import type { ResolveResult, SubmitResult } from "./types";
 
@@ -16,6 +16,7 @@ export function tokenCardHtml(res: Ok, opts: { pinned: boolean; detailsOpen: boo
   // whether the user left it open.
   return `
     <div class="top"><div class="glow"></div>${brandHtml(opts.pinned)}${tokenHtml(p, symbol, res.imageUrl ?? null)}
+      ${verdictHtml(st, res.frontRun ?? null, res.exitLiquidity ?? null)}
       ${res.multiPick ? `<div class="amb">${escapeHtml(res.multiPick.note)}</div>` : res.ambiguous ? `<div class="amb">Unverified match. Other tokens use this ticker: ${res.alternatives.map((a) => escapeHtml(a.name)).join(", ") || "none listed"}</div>` : ""}
     </div>
     ${heroHtml(st, res.sinceTweetError ?? (opts.tweetTimeKnown ? null : "tweet time not found on the page"), badgesHtml(tl, res.frontRun ?? null, res.frontRunError ?? null, res.fromLaunch ?? null), opts.who, p)}
