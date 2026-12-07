@@ -29,7 +29,7 @@ const io = new IntersectionObserver((entries) => {
 document.querySelectorAll(".reveal").forEach((el) => io.observe(el));
 
 // Demo video: set DEMO_VIDEO to a YouTube embed URL (https://www.youtube-nocookie.com/embed/ID) or an .mp4 path.
-const DEMO_VIDEO = "";
+const DEMO_VIDEO = "https://www.youtube-nocookie.com/embed/cWWUi_WiDfg";
 if (DEMO_VIDEO) {
   const slot = document.getElementById("video-slot");
   slot.innerHTML = DEMO_VIDEO.endsWith(".mp4")
