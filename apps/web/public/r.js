@@ -1,4 +1,4 @@
-import { API, ATTRIBUTION, esc, memoTextHash, normaliseText, receiptCard, sha256Hex, short, usd, when } from "./receipts-lib.js";
+import { API, ATTRIBUTION, esc, saversHtml, memoTextHash, normaliseText, receiptCard, sha256Hex, short, usd, when } from "./receipts-lib.js";
 
 document.getElementById("attr").innerHTML = ATTRIBUTION;
 const last = location.pathname.split("/").filter(Boolean).pop() ?? "";
@@ -55,7 +55,7 @@ async function receiptPng(r) {
     if (!res.ok) throw new Error(body.error || `error ${res.status}`);
     const r = body.receipt;
     document.title = `@${r.handle} · $${r.symbol} · Calltrace receipt`;
-    $one.innerHTML = receiptCard(r, { big: true });
+    $one.innerHTML = receiptCard(r, { big: true }) + saversHtml(body.savers);
     const ok = await verifyText(r);
     $tools.hidden = false;
     $tools.innerHTML = `${ok === true ? `<p class="rstatus ok">✓ The tweet text above matches the sha256 written in the memo on Solana.</p>` : ok === false ? `<p class="rstatus err">The kept text does not match the hash in the memo.</p>` : ""}

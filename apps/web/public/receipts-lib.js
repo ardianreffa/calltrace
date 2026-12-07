@@ -21,6 +21,15 @@ export function when(iso) {
 }
 export const tweetUrl = (r) => `https://x.com/${encodeURIComponent(r.handle)}/status/${encodeURIComponent(r.tweetId)}`;
 export const solscanTx = (sig) => `https://solscan.io/tx/${encodeURIComponent(sig)}`;
+export const solscanAccount = (a) => `https://solscan.io/account/${encodeURIComponent(a)}`;
+const walletLink = (a) => `<a class="mono rc-ca" href="${solscanAccount(a)}" target="_blank" rel="noopener" title="${esc(a)}">${esc(short(a))} ↗</a>`;
+
+// Who saved this call: each saver's wallet links to its Solscan account, each row to its tx.
+export function saversHtml(savers) {
+  if (!savers?.length) return `<p class="muted small">No one has saved this call yet.</p>`;
+  return `<div class="rsavers"><p class="mono small rsavers-h">Saved by ${savers.length} wallet${savers.length === 1 ? "" : "s"}</p>${savers.slice(0, 10).map((x) =>
+    `<div class="rsaver">${walletLink(x.saver)}<span class="muted">${esc(when(x.savedAt))}</span><a href="${solscanTx(x.sig)}" target="_blank" rel="noopener">tx ↗</a></div>`).join("")}</div>`;
+}
 
 // One receipt as a card ("a screenshot that cannot be faked").
 export function receiptCard(r, { big = false } = {}) {
@@ -31,7 +40,8 @@ export function receiptCard(r, { big = false } = {}) {
     <dl class="rc-meta">
       <dt class="mono">Tweeted</dt><dd>${esc(when(r.tweetedAt))}</dd>
       <dt class="mono">Token</dt><dd class="mono rc-ca">${esc(short(r.tokenAddress))}</dd>
-      ${r.sig ? `<dt class="mono">Saved</dt><dd>${esc(when(r.savedAt))} · by <span class="mono rc-ca">${esc(short(r.saver))}</span></dd>` : ""}
+      ${"callerWallet" in r ? `<dt class="mono">Caller wallet</dt><dd>${r.callerWallet ? `${walletLink(r.callerWallet.wallet)} <a class="muted rc-src" href="${esc(r.callerWallet.sourceUrl)}" target="_blank" rel="noopener">source</a>` : `<span class="muted">No public wallet on file</span>`}</dd>` : ""}
+      ${r.sig ? `<dt class="mono">Saved</dt><dd>${esc(when(r.savedAt))} · by ${walletLink(r.saver)}</dd>` : ""}
     </dl>
     ${r.tweetText ? snapshotHtml(r, big) : ""}
     ${big ? `<pre class="rc-memo">${esc(r.memo)}</pre>` : ""}

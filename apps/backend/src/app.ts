@@ -881,14 +881,27 @@ export function createApp(
       console.error("[calltrace] blockhash failed:", err instanceof Error ? err.message : err);
       return c.json({ error: "Solana RPC is not answering, try again" }, 502);
     }
-    const existing = await receipts.byTweet(tweetId, ca, 20).catch(() => []);
+    const [existing, caller] = await Promise.all([receipts.byTweet(tweetId, ca, 20).catch(() => []), callerWallet(f.handle)]);
     const { tweetText, ...fields } = f;
-    return c.json({ memo: buildMemo(fields), fields, tweetText, blockhash: bh.blockhash, lastValidBlockHeight: bh.lastValidBlockHeight, memoProgram: MEMO_V1, cluster: "mainnet-beta", saved: existing.length, attribution: ATTRIBUTION });
+    const savers = existing.map((r) => ({ saver: r.saver, sig: r.sig, savedAt: r.savedAt }));
+    return c.json({ memo: buildMemo(fields), fields, tweetText, callerWallet: caller, savers, blockhash: bh.blockhash, lastValidBlockHeight: bh.lastValidBlockHeight, memoProgram: MEMO_V1, cluster: "mainnet-beta", saved: existing.length, attribution: ATTRIBUTION });
   });
 
   // Signed receipt transactions we relayed, kept a few minutes so they can be re-sent until they
   // land or their blockhash expires (public RPC nodes drop transactions under load).
   const rawTxCache = new TtlCache<string>(5 * 60_000);
+
+  // The caller's wallet, only when it is on file with a public source (never guessed).
+  const callerWallet = async (handle: string): Promise<{ wallet: string; sourceUrl: string } | null> => {
+    const ws = await store.kolWallets(handle).catch(() => []);
+    const w = ws.find((x) => x.sourceUrl && /^https:\/\//.test(x.sourceUrl));
+    return w ? { wallet: w.wallet, sourceUrl: w.sourceUrl! } : null;
+  };
+  const withCallerWallets = async (list: Receipt[]) => {
+    const handles = [...new Set(list.map((r) => r.handle.toLowerCase()))].slice(0, 40);
+    const map = new Map(await Promise.all(handles.map(async (h) => [h, await callerWallet(h)] as const)));
+    return list.map((r) => ({ ...r, callerWallet: map.get(r.handle.toLowerCase()) ?? null }));
+  };
 
   // POST /receipt/send {tx: base64}  Relays a wallet-signed receipt transaction (memo only).
   app.post("/receipt/send", async (c) => {
@@ -964,7 +977,7 @@ export function createApp(
       if (!HANDLE.test(handle)) return c.json({ error: "invalid handle" }, 400);
       list = await receipts.byHandle(handle, 100);
     } else list = await receipts.recent(Math.min(120, Math.max(1, Number(c.req.query("limit") ?? 60) || 60)));
-    return c.json({ receipts: list, attribution: ATTRIBUTION });
+    return c.json({ receipts: await withCallerWallets(list), attribution: ATTRIBUTION });
   });
   app.get("/receipts/:sig", async (c) => {
     const sig = c.req.param("sig");
@@ -972,7 +985,9 @@ export function createApp(
     const r = await receipts.get(sig);
     if (!r) return c.json({ error: "receipt not found" }, 404);
     c.header("Cache-Control", "public, max-age=60, s-maxage=600");
-    return c.json({ receipt: r, attribution: ATTRIBUTION });
+    const [withWallet] = await withCallerWallets([r]);
+    const others = await receipts.byTweet(r.tweetId, r.tokenAddress, 20).catch(() => []);
+    return c.json({ receipt: withWallet, savers: others.map((x) => ({ saver: x.saver, sig: x.sig, savedAt: x.savedAt })), attribution: ATTRIBUTION });
   });
 
   app.onError((err, c) => {

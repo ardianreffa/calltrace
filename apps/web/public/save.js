@@ -1,4 +1,4 @@
-import { API, ATTRIBUTION, esc, receiptCard, signReceipt, solscanTx, watchWallets } from "./receipts-lib.js";
+import { API, ATTRIBUTION, esc, receiptCard, saversHtml, signReceipt, solscanTx, watchWallets } from "./receipts-lib.js";
 
 // The tweet to save: from the Calltrace card (?tweet=&handle=&ca=) or a pasted link (?url= or the form).
 const q = new URLSearchParams(location.search);
@@ -26,9 +26,9 @@ async function getDraft() {
 }
 
 function preview(d) {
-  const r = { ...d.fields, sig: "", saver: "", savedAt: "", memo: d.memo, tweetText: d.tweetText };
+  const r = { ...d.fields, sig: "", saver: "", savedAt: "", memo: d.memo, tweetText: d.tweetText, callerWallet: d.callerWallet ?? null };
   $draft.innerHTML = `${receiptCard(r, { big: true }).replace(/<div class="rc-links">[\s\S]*?<\/div>/, "")}
-    <p class="muted small">${d.saved ? `Already saved ${d.saved} time${d.saved === 1 ? "" : "s"} by others. You can still add yours.` : "No one has saved this call yet."}</p>
+    ${saversHtml(d.savers)}${d.savers?.length ? `<p class="muted small">You can still add yours.</p>` : ""}
     <p class="muted small">${ATTRIBUTION}</p>`;
 }
 

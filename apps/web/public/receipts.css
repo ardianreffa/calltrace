@@ -64,3 +64,11 @@
 .rlink input:focus { outline: 2px solid var(--green); outline-offset: 1px; }
 .rlink .btn { border: 0; cursor: pointer; font-family: var(--sans); }
 .rtools { margin: 14px 0; display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+
+/* savers list, wallet links */
+.rsavers { margin: 14px 0 4px; }
+.rsavers-h { color: rgba(255,255,255,.6); margin: 0 0 6px; }
+.rsaver { display: flex; gap: 12px; align-items: baseline; font-size: 13px; padding: 6px 0; border-top: 1px solid var(--line); }
+.rsaver .muted { flex: 1; }
+.rsaver a, .rc-meta a { color: var(--green-l); }
+.rc-src { font-size: 11px; margin-left: 6px; text-decoration: underline; text-underline-offset: 2px; }

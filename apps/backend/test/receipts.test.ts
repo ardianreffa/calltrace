@@ -51,7 +51,7 @@ describe("memo", () => {
   });
 });
 
-function setup(memo: string, opts: { author?: string; confirmed?: boolean; text?: string; height?: number; sendError?: string } = {}) {
+function setup(memo: string, opts: { author?: string; confirmed?: boolean; text?: string; height?: number; sendError?: string; kol?: boolean } = {}) {
   const sent: string[] = [];
   const { client } = fakeClient({ "/onchain/networks/solana/tokens/": fixture("token_pools_wif") });
   const web = (async () => new Response(JSON.stringify({ author_url: `https://twitter.com/${opts.author ?? "Kol"}`, html: `<p>${opts.text ?? TEXT}</p>` }), { status: 200 })) as unknown as typeof fetch;
@@ -67,7 +67,7 @@ function setup(memo: string, opts: { author?: string; confirmed?: boolean; text?
     } }));
   }) as unknown as typeof fetch;
   const receipts = new MemoryReceipts();
-  return { app: createApp(() => client, new MemoryStore(), web, receipts, solana), receipts, sent };
+  return { app: createApp(() => client, new MemoryStore(opts.kol ? [{ handle: "kol", wallet: SAVER, sourceUrl: "https://kolscan.io/account/x" }] : []), web, receipts, solana), receipts, sent };
 }
 
 describe("receipt routes", () => {
@@ -79,6 +79,14 @@ describe("receipt routes", () => {
     expect(body.memo).toBe(buildMemo({ ...fields, handle: "Kol", textSha256: textHash(TEXT) }));
     expect(body.tweetText).toBe(TEXT);
     expect(body.blockhash).toMatch(/^GHt/);
+  });
+
+  it("shows the caller wallet only when it is on file with a public source", async () => {
+    const none = await (await setup("").app.request(`/receipt/draft?tweet=${TWEET}&handle=kol&ca=${WIF}`)).json();
+    expect(none.callerWallet).toBeNull();
+    expect(none.savers).toEqual([]);
+    const some = await (await setup("", { kol: true }).app.request(`/receipt/draft?tweet=${TWEET}&handle=kol&ca=${WIF}`)).json();
+    expect(some.callerWallet).toEqual({ wallet: SAVER, sourceUrl: "https://kolscan.io/account/x" });
   });
 
   it("refuses a draft when X says someone else wrote the tweet", async () => {
