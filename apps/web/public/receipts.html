@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Receipts wall · Calltrace</title>
+  <meta name="description" content="Memecoin calls on X, saved on Solana by Calltrace users. Every receipt is a Solana transaction you can open on Solscan." />
+  <meta name="theme-color" content="#050605" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/receipts.css" />
+</head>
+<body class="rpage">
+  <header class="rnav">
+    <a class="brand" href="/" aria-label="Calltrace home"><span class="mark" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.2" fill="none" stroke="#050605" stroke-width="1.6"/><circle cx="8" cy="8" r="2" fill="#050605"/></svg></span><span class="mono brand-word">CALLTRACE</span></a>
+    <a class="mono rnav-link" href="/#install">Get the extension →</a>
+  </header>
+  <main class="rwrap">
+    <p class="mono green eyebrow">[ Receipts wall ]</p>
+    <h1 id="title">Calls that can't be deleted</h1>
+    <p class="muted lead">Calltrace users save memecoin calls from X as Solana transactions: who called which token, the market cap at the tweet, and when. A deleted tweet does not delete the receipt. Every card opens on Solscan.</p>
+    <form id="filter" class="rfilter" role="search">
+      <input id="handle" name="handle" placeholder="Filter by @handle" autocomplete="off" aria-label="Filter by X handle" />
+      <button class="btn btn-ghost btn-sm" type="submit">Filter</button>
+      <a id="clear" class="mono small" href="/receipts" hidden>Show all</a>
+    </form>
+    <div id="grid" class="rgrid"><p class="muted">Loading receipts…</p></div>
+    <p class="muted small rattr" id="attr"></p>
+  </main>
+  <script type="module" src="/receipts.js"></script>
+</body>
+</html>

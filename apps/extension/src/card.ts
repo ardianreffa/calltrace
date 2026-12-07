@@ -2,7 +2,7 @@
 // white light grotesk type, small mono labels. Pure render helpers; behaviour lives in content.ts.
 
 import { age, shortDate, usd } from "./format";
-import type { CallLog, ExitLiquidity, FromLaunch, FrontRunCheck, PoolSummary, SinceTweet, Timeline, TimelineEntry, TokenSafety, FirstBuyers } from "./types";
+import type { Receipt, CallLog, ExitLiquidity, FromLaunch, FrontRunCheck, PoolSummary, SinceTweet, Timeline, TimelineEntry, TokenSafety, FirstBuyers } from "./types";
 
 export const ATTRIBUTION = "Powered by CoinGecko API";
 
@@ -53,6 +53,12 @@ export const CARD_CSS = `
   .ca{display:flex;align-items:center;margin-top:4px;font:400 10.5px ${MONO};color:rgba(255,255,255,.6);cursor:pointer}
   .copy{border:0;background:none;padding:2px 4px;cursor:pointer;color:#A6E05A;display:inline-flex;font:400 10px ${MONO}}
   .price{text-align:right;flex:none} .price .v{font-size:22px;line-height:1;font-weight:300;letter-spacing:-.03em} .price .d{font:500 10.5px ${MONO};margin-top:5px;letter-spacing:.04em}
+  .rcpt{margin-top:10px} .rcpt-h{display:flex;justify-content:space-between;align-items:center;gap:8px}
+  .rcpt-h .mono{font-size:10.5px;letter-spacing:.03em;color:rgba(255,255,255,.7);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+  .rcpt-save{flex:none;font:500 11px ${MONO};letter-spacing:.04em;padding:5px 10px;border-radius:999px;border:1px solid #8DC63F;color:#A6E05A}
+  .rcpt-save:hover{background:rgba(141,198,63,.12);text-decoration:none}
+  .rcpt-row{display:flex;gap:10px;justify-content:space-between;font-size:11.5px;margin-top:6px} .rcpt-row .mut{flex:1}
+  .rcpt-more{display:block;font-size:11px;margin-top:6px}
   .verdict{position:relative;margin:8px 0 0;font-size:11.5px;line-height:1.35;font-weight:500;color:rgba(255,255,255,.82);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
   .verdict.down{color:#FF8A75} .verdict.up{color:#A6E05A}
   .amb{position:relative;margin:10px 0 0;padding:8px 10px;border-radius:8px;border:1px solid rgba(245,184,61,.4);background:rgba(245,184,61,.08);font-size:11.5px;color:#F5B83D}
@@ -611,6 +617,7 @@ export function frontRunHtml(fr: FrontRunCheck | null): string {
 export function callLogChipText(log: CallLog): { main: string; warn: string } {
   const parts = [`${log.count} Solana call${log.count === 1 ? "" : "s"}`];
   if (log.medianPct !== null) parts.push(`median ${pct(log.medianPct)}`);
+  if (log.receiptsSaved) parts.push(`🧾 ${log.receiptsSaved} saved on Solana`);
   return { main: parts.join(" · "), warn: log.frontRuns > 0 ? `⚠ ${log.frontRuns} sold into call` : "" };
 }
 
@@ -634,6 +641,20 @@ export function callLogHtml(log: CallLog, pinned: boolean): string {
       <div class="cltitle"><div class="t">Call log · @${h}</div><div class="mono mut s">${escapeHtml(chip.main)}${chip.warn ? ` · <span class="down">${escapeHtml(chip.warn)}</span>` : ""}${log.holdingBefore ? ` · <span class="amber">${log.holdingBefore} holding before</span>` : ""}</div></div></div>
     <div class="sec scroll"><div class="hd mono"><span>Calls seen by Calltrace</span><span>since call</span></div>${rows}<div class="line mut sm">${checked}</div></div>
     ${footHtml(undefined)}`;
+}
+
+export const WEB_URL = "https://calltrace-web.vercel.app";
+
+// Solana receipts of this call (tweet + token), and the button that opens the save page, where
+// the user's own wallet signs a Memo transaction. Shown in Details; one compact row when empty.
+export function receiptsHtml(list: Receipt[] | null | undefined, tweetId: string | undefined, handle: string | undefined, ca: string): string {
+  const canSave = !!tweetId && /^\d{15,20}$/.test(tweetId) && !!handle && /^[A-Za-z0-9_]{1,15}$/.test(handle);
+  const save = canSave ? `<a class="rcpt-save" href="${WEB_URL}/save?${new URLSearchParams({ tweet: tweetId!, handle: handle!, ca }).toString().replace(/&/g, "&amp;")}" target="_blank" rel="noopener" title="Write this call to Solana with your wallet (network fee only)">Save receipt</a>` : "";
+  const n = list?.length ?? 0;
+  if (!n && !canSave) return "";
+  const rows = (list ?? []).slice(0, 5).map((r) => `<div class="rcpt-row"><span>${r.mcUsd !== null ? `MC ${usd(r.mcUsd)}` : "MC n/a"}</span><span class="mut">${escapeHtml(shortDate(r.savedAt))} · ${escapeHtml(r.saver.slice(0, 4))}…${escapeHtml(r.saver.slice(-4))}</span><a href="https://solscan.io/tx/${encodeURIComponent(r.sig)}" target="_blank" rel="noopener">Solscan ↗</a></div>`).join("");
+  const head = n ? `🧾 Saved on Solana · ${n} receipt${n === 1 ? "" : "s"}` : "🧾 Save this call on Solana";
+  return `<div class="sec rcpt"><div class="rcpt-h"><span class="mono">${head}</span>${save}</div>${rows}${n > 5 ? `<a class="rcpt-more" href="${WEB_URL}/receipts?handle=${encodeURIComponent(handle ?? "")}" target="_blank" rel="noopener">+${n - 5} more on the receipts wall</a>` : ""}</div>`;
 }
 
 export function footHtml(url: string | undefined): string {

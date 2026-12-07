@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { verdict } from "../src/card";
+import { receiptsHtml, verdict } from "../src/card";
 import type { ExitLiquidity, FrontRunCheck, SinceTweet } from "../src/types";
 
 const st = (changePct: number) => ({ changePct } as SinceTweet);
@@ -21,5 +21,19 @@ describe("verdict", () => {
   });
   it("shows nothing without data", () => {
     expect(verdict(null, null, null)).toBeNull();
+  });
+});
+
+describe("receiptsHtml", () => {
+  const r = { sig: "5".repeat(88), tweetId: "2127618547975426400", handle: "kol", tokenAddress: "So1", symbol: "X", mcUsd: 280000, tweetedAt: "2026-12-01T00:00:00.000Z", saver: "387FRwow6MKDhSwuMULhKjqeXuxoBY4BbbaSntdk9LaH", savedAt: "2026-12-07T00:00:00.000Z", memo: "ct:v1|..." };
+  it("shows the count, rows with Solscan links, and the save link", () => {
+    const html = receiptsHtml([r], "2127618547975426400", "kol", "CA1");
+    expect(html).toContain("Saved on Solana · 1 receipt");
+    expect(html).toContain("https://solscan.io/tx/");
+    expect(html).toContain("/save?tweet=2127618547975426400&amp;handle=kol&amp;ca=CA1");
+  });
+  it("offers saving when there are none, and hides without a tweet", () => {
+    expect(receiptsHtml([], "2127618547975426400", "kol", "CA1")).toContain("Save this call on Solana");
+    expect(receiptsHtml(null, undefined, undefined, "CA1")).toBe("");
   });
 });

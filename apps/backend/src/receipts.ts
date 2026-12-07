@@ -1,0 +1,171 @@
+// Solana receipts: a user saves a public tweet's call (who, which token, market cap at the call,
+// when) as a Memo transaction signed by their own wallet. The backend indexes a receipt only after
+// reading the confirmed transaction from Solana, so nobody can add entries by posting JSON.
+
+import { HANDLE, TWEET_ID, snowflakeToUnix } from "./timeline.js";
+
+type Fetch = typeof fetch;
+
+export const MEMO_V1 = "Memo1UhkJRfHyvLMcVucJwxXeuD728EqVDDwQDxFMNo";
+export const MEMO_V2 = "MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr";
+export const MEMO_PREFIX = "ct:v1";
+const B58 = /^[1-9A-HJ-NP-Za-km-z]+$/;
+export const isAddress = (v: string) => B58.test(v) && v.length >= 32 && v.length <= 44;
+export const isSignature = (v: string) => B58.test(v) && v.length >= 64 && v.length <= 90;
+
+export interface ReceiptFields {
+  handle: string;
+  symbol: string;
+  tokenAddress: string;
+  mcUsd: number | null; // market cap (or FDV) at the tweet, rounded to whole dollars
+  tweetId: string;
+  tweetedAt: string; // ISO, from the tweet id
+}
+
+export interface Receipt extends ReceiptFields {
+  sig: string;
+  saver: string; // wallet that signed and paid
+  savedAt: string; // block time (ISO)
+  memo: string;
+}
+
+export const cleanSymbol = (s: string) => s.replace(/^\$/, "").replace(/[^A-Za-z0-9._-]/g, "").slice(0, 20);
+
+// ct:v1|@handle|$TICKER|<CA>|mc=280000|tweet=<id>|<ISO time of the tweet>
+export function buildMemo(f: ReceiptFields): string {
+  return [MEMO_PREFIX, `@${f.handle}`, `$${cleanSymbol(f.symbol) || "?"}`, f.tokenAddress, `mc=${f.mcUsd === null ? "na" : Math.round(f.mcUsd)}`, `tweet=${f.tweetId}`, f.tweetedAt].join("|");
+}
+
+export function parseMemo(memo: string): ReceiptFields | null {
+  const p = memo.trim().split("|");
+  if (p.length !== 7 || p[0] !== MEMO_PREFIX) return null;
+  const handle = p[1].replace(/^@/, "");
+  const symbol = p[2].replace(/^\$/, "");
+  const tokenAddress = p[3];
+  const mcRaw = p[4].replace(/^mc=/, "");
+  const tweetId = p[5].replace(/^tweet=/, "");
+  const tweetedAt = p[6];
+  if (!HANDLE.test(handle) || !isAddress(tokenAddress) || !TWEET_ID.test(tweetId)) return null;
+  if (cleanSymbol(symbol) !== symbol || !symbol) return null;
+  const mcUsd = mcRaw === "na" ? null : /^\d{1,15}$/.test(mcRaw) ? Number(mcRaw) : NaN;
+  if (Number.isNaN(mcUsd)) return null;
+  // The time must be the tweet id's own time, so a receipt cannot backdate a call.
+  const sec = snowflakeToUnix(tweetId);
+  if (sec === null || new Date(sec * 1000).toISOString() !== tweetedAt) return null;
+  return { handle, symbol, tokenAddress, mcUsd, tweetId, tweetedAt };
+}
+
+const ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+export function base58Decode(s: string): Uint8Array {
+  let n = 0n;
+  for (const ch of s) {
+    const v = ALPHABET.indexOf(ch);
+    if (v < 0) throw new Error("bad base58");
+    n = n * 58n + BigInt(v);
+  }
+  const out: number[] = [];
+  while (n > 0n) { out.push(Number(n & 0xffn)); n >>= 8n; }
+  for (const ch of s) { if (ch !== "1") break; out.push(0); }
+  return Uint8Array.from(out.reverse());
+}
+
+export const rpcUrl = () => process.env.SOLANA_RPC_URL?.trim() || "https://api.mainnet-beta.solana.com";
+
+export async function rpc<T>(method: string, params: unknown[], fetchImpl: Fetch = fetch, url = rpcUrl()): Promise<T> {
+  const res = await fetchImpl(url, {
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, method, params }),
+    signal: AbortSignal.timeout(6_000),
+  });
+  if (!res.ok) throw new Error(`solana rpc ${method} ${res.status}`);
+  const body = (await res.json()) as { result?: T; error?: { message?: string } };
+  if (body.error) throw new Error(`solana rpc ${method}: ${body.error.message ?? "error"}`);
+  return body.result as T;
+}
+
+export async function latestBlockhash(fetchImpl: Fetch = fetch): Promise<string> {
+  const r = await rpc<{ value: { blockhash: string } }>("getLatestBlockhash", [{ commitment: "finalized" }], fetchImpl);
+  return r.value.blockhash;
+}
+
+// Reads a confirmed transaction and returns its Calltrace memo, signer and block time.
+// null = not confirmed yet (try again shortly).
+export async function readMemoTx(sig: string, fetchImpl: Fetch = fetch): Promise<{ memo: string; saver: string; savedAt: string } | { error: string } | null> {
+  const tx = await rpc<any>("getTransaction", [sig, { encoding: "json", commitment: "confirmed", maxSupportedTransactionVersion: 0 }], fetchImpl);
+  if (!tx) return null;
+  if (tx.meta?.err) return { error: "the transaction failed on Solana" };
+  const keys: string[] = tx.transaction?.message?.accountKeys ?? [];
+  const header = tx.transaction?.message?.header;
+  if (!keys.length || !header || header.numRequiredSignatures < 1) return { error: "unexpected transaction shape" };
+  for (const ix of tx.transaction.message.instructions ?? []) {
+    const program = keys[ix.programIdIndex];
+    if (program !== MEMO_V1 && program !== MEMO_V2) continue;
+    let memo: string;
+    try { memo = new TextDecoder("utf-8", { fatal: true }).decode(base58Decode(ix.data)); } catch { continue; }
+    if (!memo.startsWith(`${MEMO_PREFIX}|`)) continue;
+    const savedAt = tx.blockTime ? new Date(tx.blockTime * 1000).toISOString() : new Date().toISOString();
+    return { memo, saver: keys[0], savedAt };
+  }
+  return { error: "no Calltrace memo in this transaction" };
+}
+
+export interface ReceiptStore {
+  kind: "supabase" | "memory";
+  add(r: Receipt): Promise<void>;
+  get(sig: string): Promise<Receipt | null>;
+  byTweet(tweetId: string, tokenAddress: string, limit: number): Promise<Receipt[]>;
+  byHandle(handle: string, limit: number): Promise<Receipt[]>;
+  recent(limit: number): Promise<Receipt[]>;
+}
+
+export class MemoryReceipts implements ReceiptStore {
+  kind = "memory" as const;
+  private rows = new Map<string, Receipt>();
+  private sorted() { return [...this.rows.values()].sort((a, b) => b.savedAt.localeCompare(a.savedAt)); }
+  async add(r: Receipt) { if (!this.rows.has(r.sig)) this.rows.set(r.sig, r); }
+  async get(sig: string) { return this.rows.get(sig) ?? null; }
+  async byTweet(tweetId: string, tokenAddress: string, limit: number) { return this.sorted().filter((r) => r.tweetId === tweetId && r.tokenAddress === tokenAddress).slice(0, limit); }
+  async byHandle(handle: string, limit: number) { return this.sorted().filter((r) => r.handle.toLowerCase() === handle.toLowerCase()).slice(0, limit); }
+  async recent(limit: number) { return this.sorted().slice(0, limit); }
+}
+
+export class SupabaseReceipts implements ReceiptStore {
+  kind = "supabase" as const;
+  constructor(private url: string, private key: string, private fetchImpl: Fetch = fetch) {}
+  private headers(extra: Record<string, string> = {}): Record<string, string> {
+    const auth: Record<string, string> = this.key.startsWith("sb_") ? {} : { authorization: `Bearer ${this.key}` };
+    return { apikey: this.key, ...auth, "content-type": "application/json", ...extra };
+  }
+  async add(r: Receipt) {
+    const res = await this.fetchImpl(`${this.url}/rest/v1/receipts?on_conflict=sig`, {
+      method: "POST",
+      headers: this.headers({ prefer: "resolution=ignore-duplicates,return=minimal" }),
+      body: JSON.stringify({ sig: r.sig, tweet_id: r.tweetId, handle: r.handle, token_address: r.tokenAddress, symbol: r.symbol, mc_usd: r.mcUsd, tweeted_at: r.tweetedAt, saver: r.saver, saved_at: r.savedAt, memo: r.memo }),
+    });
+    if (!res.ok) throw new Error(`supabase receipts insert ${res.status}: ${(await res.text()).slice(0, 160)}`);
+  }
+  private async select(filter: Record<string, string>, limit: number): Promise<Receipt[]> {
+    const q = new URLSearchParams({ select: "sig,tweet_id,handle,token_address,symbol,mc_usd,tweeted_at,saver,saved_at,memo", order: "saved_at.desc", ...filter, limit: String(limit) });
+    const res = await this.fetchImpl(`${this.url}/rest/v1/receipts?${q}`, { headers: this.headers() });
+    if (!res.ok) throw new Error(`supabase receipts ${res.status}: ${(await res.text()).slice(0, 160)}`);
+    return ((await res.json()) as any[]).map((r) => ({
+      sig: r.sig, tweetId: r.tweet_id, handle: r.handle, tokenAddress: r.token_address, symbol: r.symbol,
+      mcUsd: r.mc_usd === null ? null : Number(r.mc_usd), tweetedAt: new Date(r.tweeted_at).toISOString(),
+      saver: r.saver, savedAt: new Date(r.saved_at).toISOString(), memo: r.memo,
+    }));
+  }
+  async get(sig: string) { return (await this.select({ sig: `eq.${sig}` }, 1))[0] ?? null; }
+  async byTweet(tweetId: string, tokenAddress: string, limit: number) { return this.select({ tweet_id: `eq.${tweetId}`, token_address: `eq.${tokenAddress}` }, limit); }
+  async byHandle(handle: string, limit: number) {
+    const safe = handle.replace(/[^A-Za-z0-9_]/g, "");
+    return safe ? this.select({ handle: `ilike.${safe}` }, limit) : [];
+  }
+  async recent(limit: number) { return this.select({}, limit); }
+}
+
+export function receiptsFromEnv(): ReceiptStore {
+  const url = process.env.SUPABASE_URL?.trim();
+  const key = process.env.SUPABASE_SERVICE_ROLE_KEY?.trim();
+  return url && key ? new SupabaseReceipts(url.replace(/\/$/, ""), key) : new MemoryReceipts();
+}

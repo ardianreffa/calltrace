@@ -4,13 +4,45 @@
   "installCommand": "",
   "outputDirectory": "public",
   "headers": [
-    { "source": "/(.*)", "headers": [
-      { "key": "X-Content-Type-Options", "value": "nosniff" },
-      { "key": "Referrer-Policy", "value": "strict-origin-when-cross-origin" },
-      { "key": "Content-Security-Policy", "value": "default-src 'self'; img-src 'self' data:; connect-src 'self' https://calltrace-nine.vercel.app; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" }
-    ] },
-    { "source": "/calltrace-extension.zip", "headers": [
-      { "key": "Content-Disposition", "value": "attachment; filename=calltrace-extension.zip" }
-    ] }
+    {
+      "source": "/(.*)",
+      "headers": [
+        {
+          "key": "X-Content-Type-Options",
+          "value": "nosniff"
+        },
+        {
+          "key": "Referrer-Policy",
+          "value": "strict-origin-when-cross-origin"
+        },
+        {
+          "key": "Content-Security-Policy",
+          "value": "default-src 'self'; img-src 'self' data:; connect-src 'self' https://calltrace-nine.vercel.app; frame-src https://www.youtube-nocookie.com; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+        }
+      ]
+    },
+    {
+      "source": "/calltrace-extension.zip",
+      "headers": [
+        {
+          "key": "Content-Disposition",
+          "value": "attachment; filename=calltrace-extension.zip"
+        }
+      ]
+    }
+  ],
+  "rewrites": [
+    {
+      "source": "/r/:sig",
+      "destination": "/r.html"
+    },
+    {
+      "source": "/receipts",
+      "destination": "/receipts.html"
+    },
+    {
+      "source": "/save",
+      "destination": "/save.html"
+    }
   ]
 }

@@ -17,6 +17,7 @@ import { authorHint } from "./authorhint.js";
 import { isMajor } from "./majors.js";
 import { contextHint, launchedAfter, pickAmong, type MultiCand } from "./context.js";
 import { fetchExitLiquidity, type ExitLiquidity } from "./exitliq.js";
+import { MEMO_V1, buildMemo, cleanSymbol, isAddress, isSignature, latestBlockhash, parseMemo, readMemoTx, receiptsFromEnv, type Receipt, type ReceiptFields, type ReceiptStore } from "./receipts.js";
 import { HANDLE, TWEET_ID, buildTimeline, parseSignals, snowflakeToUnix, type Timeline } from "./timeline.js";
 
 const MAX_SIGHTINGS = 25;
@@ -49,6 +50,8 @@ export function createApp(
   makeClient: () => CoinGecko = () => new CoinGecko(),
   store: CallStore = storeFromEnv(),
   webFetch: typeof fetch = fetch, // for X oEmbed; injectable for tests
+  receipts: ReceiptStore = receiptsFromEnv(),
+  solanaFetch: typeof fetch = fetch, // for Solana RPC; injectable for tests
 ) {
   const app = new Hono();
   const resolveCache = new TtlCache<Resolution | null>(60_000);
@@ -211,7 +214,12 @@ export function createApp(
 
   // The extension calls from its service worker and popup (extension pages with host permission,
   // so CORS does not apply to them). Web pages, including x.com scripts, get no CORS access.
-  app.use("*", cors({ origin: (origin) => (origin.startsWith("chrome-extension://") ? origin : null), allowMethods: ["GET", "POST"] }));
+  // The landing page (receipt save page and gallery) may call the /receipt* routes only.
+  const webOrigin = (process.env.CALLTRACE_WEB_ORIGIN ?? "https://calltrace-web.vercel.app").replace(/\/$/, "");
+  app.use("*", cors({
+    origin: (origin, c) => (origin.startsWith("chrome-extension://") || (origin === webOrigin && c.req.path.startsWith("/receipt")) ? origin : null),
+    allowMethods: ["GET", "POST"],
+  }));
 
   // Per-IP limits: hover cards (resolve) and background batches (sightings, submit).
   const limits: Record<string, RateLimiter> = {
@@ -222,6 +230,8 @@ export function createApp(
     "/pill": new RateLimiter(Number(process.env.RL_PILL_PER_MIN ?? 120), 60_000),
     "/cases": new RateLimiter(30, 60_000),
     "/quote": new RateLimiter(Number(process.env.RL_QUOTE_PER_MIN ?? 60), 60_000),
+    "/receipt/draft": new RateLimiter(20, 60_000),
+    "/receipts": new RateLimiter(60, 60_000),
   };
   app.use("*", async (c, next) => {
     const rl = limits[new URL(c.req.url).pathname];
@@ -440,7 +450,8 @@ export function createApp(
 
     // Why a call was not recorded, so the card can say so instead of hiding the section.
     const recordSkipped = validTweet ? null : tweetId || handle ? "invalid tweet id or handle" : "no tweet link sent";
-    return c.json({ ...result, ambiguous, sinceTweet: since, sinceTweetError, imageUrl, safety, launchedAt, firstBuyers, firstBuyersError, coingeckoUrl, timeline, timelineError, recordSkipped, frontRun, frontRunError, fromLaunch, exitLiquidity, exitLiquidityError, attribution: ATTRIBUTION });
+    const savedReceipts = validTweet ? await withTimeout(receipts.byTweet(tweetId, result.pool.tokenAddress, 10), 1500, "receipts").catch(() => null) : null;
+    return c.json({ ...result, receipts: savedReceipts, ambiguous, sinceTweet: since, sinceTweetError, imageUrl, safety, launchedAt, firstBuyers, firstBuyersError, coingeckoUrl, timeline, timelineError, recordSkipped, frontRun, frontRunError, fromLaunch, exitLiquidity, exitLiquidityError, attribution: ATTRIBUTION });
   });
 
   // GET /calllog?handle=imsheepsol  The Solana calls this handle made that Calltrace has seen,
@@ -509,7 +520,8 @@ export function createApp(
     });
     // A log with unfinished checks is kept only briefly, so the next open has them.
     if (log.calls.some((e) => e.frontRun === "pending")) callLogCache.set(`log:${handle.toLowerCase()}`, log, 15_000);
-    return c.json({ ...log, attribution: ATTRIBUTION });
+    const receiptsSaved = await withTimeout(receipts.byHandle(handle, 100), 1500, "receipts").then((r) => r.length).catch(() => 0);
+    return c.json({ ...log, receiptsSaved, attribution: ATTRIBUTION });
   });
 
   // GET /cases  Public, read-only list of real front-run indications across the KOLs that have a
@@ -776,6 +788,100 @@ export function createApp(
     authorCache.set(`author:${tweetId}:${tweet.handle.toLowerCase()}`, true);
     console.info(`[calltrace] submitted @${tweet.handle}/${tweetId} for ${res.pool.tokenAddress}`);
     return c.json({ ok: true, handle: tweet.handle, tweetId, tweetedAt: new Date(t * 1000).toISOString(), priceAtTweet, alreadyRecorded });
+  });
+
+  // ---- Solana receipts -------------------------------------------------------------------
+  // What a receipt records: the tweet's real author (X oEmbed), the token it mentions, and the
+  // market cap at the tweet (current cap or FDV scaled by price at tweet / price now).
+  const receiptFields = async (handle: string, tweetId: string, ca: string): Promise<ReceiptFields | { error: string; status: 404 | 422 | 503 }> => {
+    const tweet = await fetchTweet(handle, tweetId, webFetch);
+    if (tweet.status === "not_found") return { error: "tweet not found (deleted or private)", status: 404 };
+    if (tweet.status !== "ok" || !tweet.handle || tweet.text === null) return { error: "could not read the tweet from X right now, try again", status: 503 };
+    if (tweet.handle.toLowerCase() !== handle.toLowerCase()) return { error: `X says this tweet is by @${tweet.handle}, not @${handle}`, status: 422 };
+    const res = await resolveCache.wrap(`resolve:${ca.toLowerCase()}`, () => resolveQuery(cg(), ca));
+    if (!res || res.pool.tokenAddress !== ca) return { error: "token not found on CoinGecko", status: 404 };
+    const symbol = cleanSymbol(res.pool.name.split(" / ")[0] ?? "") || "?";
+    const tags = [...new Set((tweet.text.match(/\$[A-Za-z][A-Za-z0-9_]{0,14}\b/g) ?? []).map((x) => normSymbol(x)))];
+    if (!tweet.text.includes(ca) && !tags.includes(normSymbol(symbol))) return { error: `this tweet does not mention $${symbol} or its contract address`, status: 422 };
+    const t = snowflakeToUnix(tweetId)!;
+    let mcUsd: number | null = null;
+    try {
+      const st = await withTimeout(sinceCache.wrap(`since:${res.pool.poolAddress}:${Math.floor(t / 60)}`, () => sinceTweet(cg(), res.pool.poolAddress, t, res.pool.priceUsd)), PART_MS.since, "price history");
+      const cap = res.pool.marketCapUsd ?? res.pool.fdvUsd ?? null;
+      if (st && cap && res.pool.priceUsd) mcUsd = Math.round((cap * st.priceAtTweet) / res.pool.priceUsd);
+    } catch { /* receipt without a market cap */ }
+    return { handle: tweet.handle, symbol, tokenAddress: ca, mcUsd, tweetId, tweetedAt: new Date(t * 1000).toISOString() };
+  };
+
+  // GET /receipt/draft?tweet=&handle=&ca=  The memo text the save page asks the wallet to sign,
+  // plus a recent blockhash. The author is checked through X oEmbed first.
+  app.get("/receipt/draft", async (c) => {
+    const tweetId = (c.req.query("tweet") ?? "").trim();
+    const handle = (c.req.query("handle") ?? "").trim().replace(/^@/, "");
+    const ca = (c.req.query("ca") ?? "").trim();
+    if (!TWEET_ID.test(tweetId) || !HANDLE.test(handle) || !isAddress(ca)) return c.json({ error: "expected tweet, handle and ca" }, 400);
+    const f = await receiptFields(handle, tweetId, ca);
+    if ("error" in f) return c.json({ error: f.error }, f.status);
+    let blockhash: string;
+    try { blockhash = await latestBlockhash(solanaFetch); } catch (err) {
+      console.error("[calltrace] blockhash failed:", err instanceof Error ? err.message : err);
+      return c.json({ error: "Solana RPC is not answering, try again" }, 502);
+    }
+    const existing = await receipts.byTweet(tweetId, ca, 20).catch(() => []);
+    return c.json({ memo: buildMemo(f), fields: f, blockhash, memoProgram: MEMO_V1, cluster: "mainnet-beta", saved: existing.length, attribution: ATTRIBUTION });
+  });
+
+  // POST /receipts {sig}  Indexes a receipt after reading the confirmed transaction from Solana:
+  // the memo must parse, the tweet's author must match, and the market cap must agree with
+  // CoinGecko data, so a hand-made memo cannot put a fake entry in the gallery.
+  app.post("/receipts", async (c) => {
+    const body = await c.req.json().catch(() => null);
+    const sig = typeof body?.sig === "string" ? body.sig.trim() : "";
+    if (!isSignature(sig)) return c.json({ error: "expected a transaction signature" }, 400);
+    const known = await receipts.get(sig).catch(() => null);
+    if (known) return c.json({ ok: true, receipt: known, already: true });
+    let tx: Awaited<ReturnType<typeof readMemoTx>>;
+    try { tx = await readMemoTx(sig, solanaFetch); } catch (err) {
+      console.error("[calltrace] receipt tx read failed:", err instanceof Error ? err.message : err);
+      return c.json({ error: "Solana RPC is not answering, try again", retry: true }, 502);
+    }
+    if (tx === null) return c.json({ error: "transaction not confirmed yet", retry: true }, 409);
+    if ("error" in tx) return c.json({ error: tx.error }, 422);
+    const fields = parseMemo(tx.memo);
+    if (!fields) return c.json({ error: "the memo is not a valid Calltrace receipt" }, 422);
+    const expected = await receiptFields(fields.handle, fields.tweetId, fields.tokenAddress);
+    if ("error" in expected) return c.json({ error: expected.error, retry: expected.status === 503 }, expected.status);
+    if (expected.symbol.toLowerCase() !== fields.symbol.toLowerCase()) return c.json({ error: "the ticker in the memo does not match the token" }, 422);
+    if (expected.mcUsd && fields.mcUsd && (fields.mcUsd / expected.mcUsd > 1.5 || fields.mcUsd / expected.mcUsd < 0.67)) return c.json({ error: "the market cap in the memo does not match CoinGecko data" }, 422);
+    const receipt: Receipt = { ...fields, handle: expected.handle, sig, saver: tx.saver, savedAt: tx.savedAt, memo: tx.memo };
+    await receipts.add(receipt);
+    console.info(`[calltrace] receipt ${sig.slice(0, 8)} @${receipt.handle} $${receipt.symbol} by ${tx.saver.slice(0, 4)}`);
+    return c.json({ ok: true, receipt });
+  });
+
+  // GET /receipts?tweet=&ca=  |  ?handle=  |  (none) latest for the gallery.  GET /receipts/<sig>
+  app.get("/receipts", async (c) => {
+    const tweetId = (c.req.query("tweet") ?? "").trim();
+    const ca = (c.req.query("ca") ?? "").trim();
+    const handle = (c.req.query("handle") ?? "").trim().replace(/^@/, "");
+    c.header("Cache-Control", "public, max-age=15, s-maxage=30");
+    let list: Receipt[];
+    if (tweetId || ca) {
+      if (!TWEET_ID.test(tweetId) || !isAddress(ca)) return c.json({ error: "expected tweet and ca" }, 400);
+      list = await receipts.byTweet(tweetId, ca, 50);
+    } else if (handle) {
+      if (!HANDLE.test(handle)) return c.json({ error: "invalid handle" }, 400);
+      list = await receipts.byHandle(handle, 100);
+    } else list = await receipts.recent(Math.min(120, Math.max(1, Number(c.req.query("limit") ?? 60) || 60)));
+    return c.json({ receipts: list, attribution: ATTRIBUTION });
+  });
+  app.get("/receipts/:sig", async (c) => {
+    const sig = c.req.param("sig");
+    if (!isSignature(sig)) return c.json({ error: "invalid signature" }, 400);
+    const r = await receipts.get(sig);
+    if (!r) return c.json({ error: "receipt not found" }, 404);
+    c.header("Cache-Control", "public, max-age=60, s-maxage=600");
+    return c.json({ receipt: r, attribution: ATTRIBUTION });
   });
 
   app.onError((err, c) => {

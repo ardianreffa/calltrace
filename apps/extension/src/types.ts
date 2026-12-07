@@ -37,6 +37,7 @@ export interface Resolved {
   frontRunError?: string | null;
   fromLaunch?: FromLaunch | null;
   exitLiquidity?: ExitLiquidity | null;
+  receipts?: Receipt[] | null; // Solana receipts saved for this tweet + token
   exitLiquidityError?: string | null;
   coinId?: string;
   coingeckoUrl?: string;
@@ -167,9 +168,12 @@ export interface CallLogEntry {
   mentions: number;
   frontRun: "sold_into_call" | "bought_before" | "no_trades" | "no_known_wallet" | "pending" | "unconfirmed" | null;
 }
-export interface CallLog { handle: string; count: number; medianPct: number | null; frontRuns: number; holdingBefore?: number; checked: number; hasWallet: boolean; calls: CallLogEntry[] }
+export interface CallLog { handle: string; count: number; medianPct: number | null; frontRuns: number; holdingBefore?: number; receiptsSaved?: number; checked: number; hasWallet: boolean; calls: CallLogEntry[] }
 export interface CallLogRequest { type: "calllog"; handle: string }
 export type CallLogResult = ({ ok: true } & CallLog) | { ok: false; error: string };
 
 // How far the token had run from launch (first buy) when the tweet went out.
 export interface FromLaunch { launchPriceUsd: number; priceAtTweet: number; changePct: number }
+
+// A tweet's call saved on Solana as a Memo transaction (indexed by the backend after confirming).
+export interface Receipt { sig: string; tweetId: string; handle: string; tokenAddress: string; symbol: string; mcUsd: number | null; tweetedAt: string; saver: string; savedAt: string; memo: string }

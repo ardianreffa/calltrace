@@ -372,7 +372,7 @@ async function showCard(q: string, anchor: Element, refresh = false, flash = "")
   }
   const p = res.pool;
   const st = res.sinceTweet ?? null;
-  card.innerHTML = tokenCardHtml(res, { pinned, detailsOpen, who: meta.handle, tweetTimeKnown: t !== undefined });
+  card.innerHTML = tokenCardHtml(res, { pinned, detailsOpen, who: meta.handle, tweetTimeKnown: t !== undefined, tweetId: meta.tweetId });
   card.classList.toggle("expanded", detailsOpen);
   // The hover has the full answer: give the pill its label (and the exit share) right away.
   const ex = res.exitLiquidity ?? null;

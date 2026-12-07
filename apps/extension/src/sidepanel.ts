@@ -85,7 +85,7 @@ function paint(flash = "") {
   if (!current) return;
   const { res, req } = current;
   const scroll = card.querySelector<HTMLElement>(".details")?.scrollTop ?? 0;
-  card.innerHTML = tokenCardHtml(res, { pinned: false, detailsOpen, who: req.meta.handle, tweetTimeKnown: req.meta.t !== undefined });
+  card.innerHTML = tokenCardHtml(res, { pinned: false, detailsOpen, who: req.meta.handle, tweetTimeKnown: req.meta.t !== undefined, tweetId: req.meta.tweetId });
   card.classList.toggle("expanded", detailsOpen);
   const foot = card.querySelector(".foot");
   const live = document.createElement("div");

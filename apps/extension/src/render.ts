@@ -1,13 +1,13 @@
 // The token card's body and its interactive bits, shared by the floating card (content script)
 // and the Chrome side panel, so both always show the same data the same way.
 
-import { badgesHtml, brandHtml, callersHtml, chartHtml, verdictHtml, detailsToggleHtml, earlierHtml, escapeHtml, exitLiquidityHtml, firstBuyersHtml, firstCallerHtml, footHtml, frontRunHtml, heroHtml, poolHtml, safetyHtml, statsHtml, tokenHtml } from "./card";
+import { badgesHtml, brandHtml, callersHtml, chartHtml, verdictHtml, receiptsHtml, detailsToggleHtml, earlierHtml, escapeHtml, exitLiquidityHtml, firstBuyersHtml, firstCallerHtml, footHtml, frontRunHtml, heroHtml, poolHtml, safetyHtml, statsHtml, tokenHtml } from "./card";
 import { shortDate } from "./format";
 import type { ResolveResult, SubmitResult } from "./types";
 
 type Ok = Extract<ResolveResult, { ok: true }>;
 
-export function tokenCardHtml(res: Ok, opts: { pinned: boolean; detailsOpen: boolean; who?: string; tweetTimeKnown: boolean }): string {
+export function tokenCardHtml(res: Ok, opts: { pinned: boolean; detailsOpen: boolean; who?: string; tweetTimeKnown: boolean; tweetId?: string }): string {
   const p = res.pool;
   const symbol = escapeHtml(p.name.split(" / ")[0] ?? p.name);
   const tl = res.timeline ?? null;
@@ -29,6 +29,7 @@ export function tokenCardHtml(res: Ok, opts: { pinned: boolean; detailsOpen: boo
       ${callersHtml(tl, res.timelineError ?? null, res.recordSkipped ?? null).replace(/<\/div>$/, `${earlierHtml()}</div>`)}
       ${firstBuyersHtml(res.firstBuyers ?? null, res.firstBuyersError ?? null)}
       ${frontRunHtml(res.frontRun ?? null)}
+      ${receiptsHtml(res.receipts, opts.tweetId, opts.who, p.tokenAddress)}
       ${safetyHtml(res.safety ?? null)}
       ${poolHtml(p, res.launchedAt ?? null)}
     </div>

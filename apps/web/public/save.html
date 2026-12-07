@@ -1,0 +1,28 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Save a receipt on Solana · Calltrace</title>
+  <meta name="robots" content="noindex" />
+  <meta name="theme-color" content="#050605" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/receipts.css" />
+</head>
+<body class="rpage">
+  <header class="rnav">
+    <a class="brand" href="/" aria-label="Calltrace home"><span class="mark" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.2" fill="none" stroke="#050605" stroke-width="1.6"/><circle cx="8" cy="8" r="2" fill="#050605"/></svg></span><span class="mono brand-word">CALLTRACE</span></a>
+    <a class="mono rnav-link" href="/receipts">Receipts wall →</a>
+  </header>
+  <main class="rwrap narrow">
+    <h1>Save this call on Solana</h1>
+    <p class="muted lead">A receipt of a public tweet: who called which token, the market cap at that moment, and when. It is written to Solana by your own wallet, so it stays even if the tweet is deleted.</p>
+    <div id="draft" class="rbox"><p class="muted">Checking the tweet with X and loading CoinGecko data…</p></div>
+    <div id="wallets" class="rwallets" hidden></div>
+    <p id="status" class="rstatus" role="status" aria-live="polite"></p>
+    <p class="muted small">You pay only the Solana network fee (about 0.000005 SOL). Nothing else is sent. This records what a public tweet said; it is not an accusation.</p>
+  </main>
+  <script type="module" src="/save.js"></script>
+</body>
+</html>

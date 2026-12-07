@@ -43,6 +43,7 @@ Numbers move with the market; the ones above are from 7 Dec 2026.
 - **One-line verdict for newcomers** at the top of the card, e.g. "Indication: caller sold into it · 68% of buyers losing" or "Up 2.1x since this tweet · most buyers in profit", built from the same numbers shown below it.
 - **Hover card**: price since the tweet (the tweet time comes from its id, so it cannot be faked), market cap at the call vs now, peak after the tweet, liquidity, volume, holders and mint/freeze authority, first buyers on-chain, and the Exit Liquidity Meter (wallets that bought after the tweet and how many are at a loss).
 - **Front-run indication**: when the caller has a publicly attributed wallet, the card shows whether it bought before the tweet and sold into it, with a Solscan link for every trade.
+- **Solana receipts**: save a call (who, token, market cap at the tweet, time) on Solana with your own wallet, for the network fee only. See them on the card, the Call Log chip and the public [receipts wall](https://calltrace-web.vercel.app/receipts).
 - **Call Log on X profiles**: the Solana calls Calltrace has seen from that account, median result, and front-run indications.
 - **Side panel**: the same card docked in Chrome's side panel, refreshing live.
 - **Several contracts in one tweet**: picked by data (calls seen, liquidity), never by the author's ✅/❌ labels.
@@ -80,6 +81,7 @@ Responses are cached per endpoint (20 seconds to 24 hours) and every part of the
 
 - **Solana only, by design.** Calltrace resolves tickers to Solana pools (pump.fun, Raydium, Meteora, …) and ignores other chains, majors and stables.
 - **On-chain facts, not opinions.** Front-run checks, first buyers, launch price and exit liquidity are read from Solana DEX trades (via CoinGecko's on-chain API) and every claim links to the transaction on Solscan, so anyone can check it.
+- **Receipts written by users (mainnet).** "Save receipt" in the card opens the save page, where the user's own wallet (Phantom, Solflare, Backpack via the Wallet Standard) signs a Memo transaction: `ct:v1|@handle|$TICKER|<CA>|mc=<market cap at the tweet>|tweet=<id>|<tweet time>`. The backend indexes a receipt only after reading the confirmed transaction from Solana, re-checking the tweet's author with X oEmbed and the market cap with CoinGecko data, so nobody can post fake entries. Receipts show on the card ("Saved on Solana · N receipts"), on the Call Log chip and on the public [receipts wall](https://calltrace-web.vercel.app/receipts); each links to Solscan. A deleted tweet does not delete its receipt.
 - **Proof of priority.** The concept was hashed and written to Solana devnet in a memo transaction before the build started (see below).
 
 ## Architecture

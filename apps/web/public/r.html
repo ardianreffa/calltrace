@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Receipt · Calltrace</title>
+  <meta name="theme-color" content="#050605" />
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+  <link rel="stylesheet" href="/style.css" />
+  <link rel="stylesheet" href="/receipts.css" />
+</head>
+<body class="rpage">
+  <header class="rnav">
+    <a class="brand" href="/" aria-label="Calltrace home"><span class="mark" aria-hidden="true"><svg viewBox="0 0 16 16"><circle cx="8" cy="8" r="5.2" fill="none" stroke="#050605" stroke-width="1.6"/><circle cx="8" cy="8" r="2" fill="#050605"/></svg></span><span class="mono brand-word">CALLTRACE</span></a>
+    <a class="mono rnav-link" href="/receipts">Receipts wall →</a>
+  </header>
+  <main class="rwrap narrow">
+    <div id="one"><p class="muted">Loading receipt…</p></div>
+    <p class="muted small">This receipt is a Solana transaction with a Memo. Anyone can verify it on Solscan: the memo text, the wallet that saved it and the block time are on-chain. It records what a public tweet said; it is not an accusation.</p>
+    <p class="muted small" id="attr"></p>
+  </main>
+  <script type="module" src="/r.js"></script>
+</body>
+</html>

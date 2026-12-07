@@ -1,0 +1,90 @@
+// Shared by the receipt pages: backend URL, formatting, the receipt card, and a minimal Solana
+// client (Wallet Standard discovery, a one-instruction Memo transaction, base58). No libraries.
+
+export const API = "https://calltrace-nine.vercel.app";
+export const ATTRIBUTION = `Market cap from CoinGecko data · <a href="https://www.coingecko.com/en/api" target="_blank" rel="noopener">Powered by CoinGecko API</a>`;
+
+export const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
+export const short = (a) => (a && a.length > 10 ? `${a.slice(0, 4)}…${a.slice(-4)}` : a ?? "");
+export function usd(n) {
+  if (n === null || n === undefined || !Number.isFinite(n)) return "n/a";
+  const a = Math.abs(n);
+  if (a >= 1e9) return `$${(n / 1e9).toFixed(2)}B`;
+  if (a >= 1e6) return `$${(n / 1e6).toFixed(2)}M`;
+  if (a >= 1e3) return `$${(n / 1e3).toFixed(1)}K`;
+  return `$${n.toFixed(0)}`;
+}
+export function when(iso) {
+  const d = new Date(iso);
+  if (Number.isNaN(d.getTime())) return "";
+  return d.toLocaleString("en-US", { month: "short", day: "numeric", year: "numeric", hour: "2-digit", minute: "2-digit", hour12: false, timeZone: "UTC" }) + " UTC";
+}
+export const tweetUrl = (r) => `https://x.com/${encodeURIComponent(r.handle)}/status/${encodeURIComponent(r.tweetId)}`;
+export const solscanTx = (sig) => `https://solscan.io/tx/${encodeURIComponent(sig)}`;
+
+// One receipt as a card ("a screenshot that cannot be faked").
+export function receiptCard(r, { big = false } = {}) {
+  return `<article class="rc${big ? " big" : ""}">
+    <div class="rc-top mono"><span>🧾 Receipt</span><span class="rc-chain">Solana</span></div>
+    <div class="rc-who"><a href="${tweetUrl(r)}" target="_blank" rel="noopener">@${esc(r.handle)}</a> <span class="muted">called</span> <b>$${esc(r.symbol)}</b></div>
+    <div class="rc-mc"><span class="mono muted">MC at the tweet</span><span>${usd(r.mcUsd)}</span></div>
+    <dl class="rc-meta">
+      <dt class="mono">Tweeted</dt><dd>${esc(when(r.tweetedAt))}</dd>
+      <dt class="mono">Token</dt><dd class="mono rc-ca">${esc(short(r.tokenAddress))}</dd>
+      ${r.sig ? `<dt class="mono">Saved</dt><dd>${esc(when(r.savedAt))} · by <span class="mono rc-ca">${esc(short(r.saver))}</span></dd>` : ""}
+    </dl>
+    ${big ? `<pre class="rc-memo">${esc(r.memo)}</pre>` : ""}
+    <div class="rc-links">
+      <a href="${tweetUrl(r)}" target="_blank" rel="noopener">Tweet ↗</a>
+      <a href="${solscanTx(r.sig)}" target="_blank" rel="noopener">View on Solscan ↗</a>
+      ${big ? "" : `<a href="/r/${encodeURIComponent(r.sig)}">Permalink</a>`}
+    </div>
+  </article>`;
+}
+
+// ---- Solana -------------------------------------------------------------------------------
+const ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+export function b58encode(bytes) {
+  let n = 0n;
+  for (const b of bytes) n = n * 256n + BigInt(b);
+  let out = "";
+  while (n > 0n) { out = ALPHABET[Number(n % 58n)] + out; n /= 58n; }
+  for (const b of bytes) { if (b !== 0) break; out = "1" + out; }
+  return out;
+}
+export function b58decode(s) {
+  let n = 0n;
+  for (const ch of s) { const v = ALPHABET.indexOf(ch); if (v < 0) throw new Error("bad base58"); n = n * 58n + BigInt(v); }
+  const out = [];
+  while (n > 0n) { out.push(Number(n & 0xffn)); n >>= 8n; }
+  for (const ch of s) { if (ch !== "1") break; out.push(0); }
+  return Uint8Array.from(out.reverse());
+}
+const compact = (n) => { const out = []; for (;;) { let b = n & 0x7f; n >>= 7; if (n) { out.push(b | 0x80); } else { out.push(b); return out; } } };
+
+// Legacy transaction: fee payer signs, one Memo instruction with the receipt text.
+export function memoTransaction(payer, blockhash, memoProgram, memo) {
+  const data = new TextEncoder().encode(memo);
+  const pk = b58decode(payer), prog = b58decode(memoProgram), bh = b58decode(blockhash);
+  if (pk.length !== 32 || prog.length !== 32 || bh.length !== 32) throw new Error("bad key length");
+  const msg = [1, 0, 1, ...compact(2), ...pk, ...prog, ...bh, ...compact(1), 1, ...compact(0), ...compact(data.length), ...data];
+  return Uint8Array.from([...compact(1), ...new Array(64).fill(0), ...msg]);
+}
+
+// Wallets that announce themselves through the Wallet Standard (Phantom, Solflare, Backpack...).
+export function watchWallets(onChange) {
+  const found = new Map();
+  const api = { register: (...ws) => { for (const w of ws) if (w?.features?.["solana:signAndSendTransaction"] && w.chains?.some((c) => c.startsWith("solana:"))) found.set(w.name, w); onChange([...found.values()]); return () => {}; } };
+  window.addEventListener("wallet-standard:register-wallet", (e) => { try { e.detail(api); } catch {} });
+  window.dispatchEvent(new CustomEvent("wallet-standard:app-ready", { detail: api }));
+  return () => [...found.values()];
+}
+
+export async function signAndSend(wallet, memo, blockhash, memoProgram) {
+  const { accounts } = await wallet.features["standard:connect"].connect();
+  const account = accounts?.[0];
+  if (!account) throw new Error("the wallet did not share an account");
+  const tx = memoTransaction(account.address, blockhash, memoProgram, memo);
+  const [out] = await wallet.features["solana:signAndSendTransaction"].signAndSendTransaction({ account, transaction: tx, chain: "solana:mainnet" });
+  return { sig: b58encode(out.signature), saver: account.address };
+}
