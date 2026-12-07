@@ -65,7 +65,7 @@ export interface FirstBuyers {
   partial: boolean;
 }
 export type ResolveResult = Resolved | { ok: false; error: string };
-export interface ResolveRequest { type: "resolve"; q: string; t?: number; tweet?: string; handle?: string; signals?: TweetSignals; ca?: string }
+export interface ResolveRequest { type: "resolve"; q: string; t?: number; tweet?: string; handle?: string; signals?: TweetSignals; ca?: string; multiCa?: boolean }
 
 export interface SinceTweet {
   tweetedAt: string;
@@ -142,7 +142,7 @@ export interface ExitLiquidity {
 }
 
 // Light label for a tweet's pill.
-export interface PillRequest { type: "pill"; q: string; tweet: string; ca?: string; handle?: string }
+export interface PillRequest { type: "pill"; q: string; tweet: string; ca?: string; handle?: string; multiCa?: boolean }
 export type PillResult = { ok: true; changePct: number | null; atLossPct: number | null; pending?: boolean; ambiguous?: boolean } | { ok: false; error: string };
 
 // A cashtag tweet seen on the page (feed, search or profile), recorded without a hover.

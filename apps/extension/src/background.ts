@@ -36,6 +36,7 @@ async function logoDataUrl(url: string): Promise<string | null> {
 function resolveParams(msg: ResolveRequest): string {
   const p = new URLSearchParams({ q: msg.q });
   if (msg.ca && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(msg.ca)) p.set("ca", msg.ca);
+  if (msg.multiCa) p.set("multi", "1");
   if (msg.tweet && msg.handle) {
     p.set("tweet", msg.tweet);
     p.set("handle", msg.handle);
@@ -89,6 +90,7 @@ chrome.runtime.onMessage.addListener((msg: ResolveRequest | SightingsRequest | S
     const p = new URLSearchParams({ q: String(msg.q ?? ""), tweet: String(msg.tweet ?? "") });
     if (msg.ca && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(msg.ca)) p.set("ca", msg.ca);
     if (msg.handle && /^[A-Za-z0-9_]{1,15}$/.test(msg.handle)) p.set("handle", msg.handle);
+    if (msg.multiCa) p.set("multi", "1");
     fetch(`${__CALLTRACE_API__}/pill?${p}`, { signal: AbortSignal.timeout(8_000) })
       .then(async (res) => {
         const body = await res.json().catch(() => ({}));

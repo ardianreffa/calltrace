@@ -44,6 +44,17 @@ describe("content script", () => {
     expect(art.querySelectorAll('[data-calltrace="pill"]').length).toBe(1);
   });
 
+  it("gives every address in a multi-CA tweet its own pill, right after the address", async () => {
+    const art = document.createElement("article");
+    art.innerHTML = '<div data-testid="tweetText"><span>The </span><a href="/search?q=%24SUZY">$SUZY</a><span> cabal.\n✅ COMMUNITY :\nAUjM4bZpYBCSzsT4gLJUHfh61PJ4HnJXhCTenc15pump\n❌ CABAL : HLXa8TgMpY2Q3FCHDRHuYteAgF12H2aeSeweSr72pump</span></div>';
+    document.body.append(art);
+    await new Promise((r) => setTimeout(r, 50));
+    const caPills = [...art.querySelectorAll<HTMLElement>('[data-calltrace="pill"][data-kind="ca"]')];
+    expect(caPills.map((p) => p.dataset.q)).toEqual(["AUjM4bZpYBCSzsT4gLJUHfh61PJ4HnJXhCTenc15pump", "HLXa8TgMpY2Q3FCHDRHuYteAgF12H2aeSeweSr72pump"]);
+    expect(caPills[0].previousSibling?.textContent?.endsWith("15pump")).toBe(true);
+    expect(art.querySelectorAll('[data-calltrace="pill"]:not([data-kind="ca"])').length).toBe(1);
+  });
+
   it("finds cashtag links with any href inside article div[lang]", async () => {
     const art = document.createElement("article");
     art.innerHTML = '<div lang="en">look <a href="/i/cashtag/BONK" role="link">$BONK</a></div>';

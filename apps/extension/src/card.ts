@@ -254,17 +254,28 @@ export function storyHtml(st: SinceTweet): string {
   return `<div class="story">Peak <b class="up">${pct(peakPct)}</b>${within} after tweet → ${nowTxt}</div>`;
 }
 
-export function heroHtml(st: SinceTweet | null, error: string | null, badges = ""): string {
+// Whose tweet the number is measured from, and when: the same ticker shows a different number on
+// every tweet because each tweet has its own start price.
+function sinceLabel(who: string | undefined, tweetedAt?: string): string {
+  const w = who ? `@${escapeHtml(who)}'s tweet` : "this tweet";
+  if (!tweetedAt) return `Since ${w}`;
+  const ms = Date.parse(tweetedAt);
+  const recent = Date.now() - ms < 24 * 3600_000;
+  const when = recent ? `${age(tweetedAt)} ago` : new Date(ms).toLocaleString("en-US", { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false });
+  return `Since ${w} · ${escapeHtml(when)}`;
+}
+
+export function heroHtml(st: SinceTweet | null, error: string | null, badges = "", who?: string): string {
   const side = badges ? `<div class="badges">${badges}</div>` : "";
   if (!st) {
     if (!error && !badges) return "";
-    return `<div class="hero"><div class="lab mono"><span>Since this tweet</span></div>
+    return `<div class="hero"><div class="lab mono"><span>${sinceLabel(who)}</span></div>
       <div class="hrow"><div class="na mut">${error ? `Unavailable (${escapeHtml(error)})` : ""}</div>${side}</div></div>`;
   }
   const ch = st.changePct;
   const big = ch === null ? "n/a" : pct(ch);
   return `<div class="hero">
-    <div class="lab mono"><span>Since this tweet · ${escapeHtml(age(st.tweetedAt))}</span><span>At tweet ${usd(st.priceAtTweet)}</span></div>
+    <div class="lab mono"><span title="Each tweet has its own start price, so the same token shows a different number on different tweets">${sinceLabel(who, st.tweetedAt)}</span><span>At tweet ${usd(st.priceAtTweet)}</span></div>
     <div class="hrow"><div class="big">${big}</div>${side}</div>
     ${storyHtml(st)}
   </div>`;

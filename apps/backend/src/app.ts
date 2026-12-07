@@ -55,7 +55,13 @@ export function createApp(
   // Resolves a query with every hint we have: the tweet's CA, the author's earlier calls, then the
   // tweet context (a token launched after the tweet is impossible; the token people actually call
   // beats a copycat with more liquidity). A cashtag that stays ambiguous is returned as such.
-  const resolveWithContext = async (q: string, caHint: string | undefined, handle: string, tweetId: string | undefined, cache = resolveCache): Promise<Resolution | null> => {
+  // multi = the tweet lists several contract addresses without vouching for one: the cashtag
+  // could be any of them, so it is never presented as a confident match.
+  const resolveWithContext = async (q: string, caHint: string | undefined, handle: string, tweetId: string | undefined, cache = resolveCache, multi = false): Promise<Resolution | null> => {
+    if (multi && q.startsWith("$")) {
+      const r = await cache.wrap(`resolve:${q.toLowerCase()}:`, () => resolveQuery(cg(), q, Date.now()));
+      return r && { ...r, confidence: "low" };
+    }
     const hint = caHint ?? await hintFromAuthor(q, handle, tweetId);
     const result = await cache.wrap(`resolve:${q.toLowerCase()}:${hint ?? ""}`, () => resolveQuery(cg(), q, Date.now(), hint));
     if (!result || !q.startsWith("$") || caHint) return result;
@@ -167,7 +173,8 @@ export function createApp(
     const caHint = caParam && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(caParam) ? caParam : undefined;
     const hintHandle = (c.req.query("handle") ?? "").trim().replace(/^@/, "");
     const hintTweet = (c.req.query("tweet") ?? "").trim();
-    const result = await resolveWithContext(q, caHint, hintHandle, TWEET_ID.test(hintTweet) ? hintTweet : undefined);
+    const multi = !caHint && c.req.query("multi") === "1";
+    const result = await resolveWithContext(q, caHint, hintHandle, TWEET_ID.test(hintTweet) ? hintTweet : undefined, resolveCache, multi);
     if (!result) return c.json({ error: "not found", attribution: ATTRIBUTION }, 404);
     // ambiguous = the UI should show "did you mean" with the alternatives.
     const ambiguous = result.confidence !== "high";
@@ -198,7 +205,7 @@ export function createApp(
       let priceAtTweet: number | null = null;
       try { priceAtTweet = (await withTimeout(sinceP, PART_MS.since, "price history"))?.priceAtTweet ?? null; } catch { /* recorded without a price; filled later */ }
       // A token that launched after the tweet is a mis-resolution: never record it as a call.
-      if (validTweet && !launchedAfter(launchedAt, t * 1000)) {
+      if (validTweet && !multi && !launchedAfter(launchedAt, t * 1000)) {
         await store.upsertCall({
           tweetId,
           handle,
@@ -496,11 +503,12 @@ export function createApp(
     const caParam = c.req.query("ca")?.trim();
     const caHint = caParam && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(caParam) ? caParam : undefined;
     const pillHandle = (c.req.query("handle") ?? "").trim().replace(/^@/, "");
+    const multi = !caHint && c.req.query("multi") === "1";
     const t = snowflakeToUnix(tweetId)!;
     let body: { changePct: number | null; pool?: string; ambiguous?: boolean };
     try {
-      body = await pillCache.wrap(`pill:${q.toLowerCase()}:${caHint ?? ""}:${tweetId}`, async () => {
-      const result = await resolveWithContext(q, caHint, pillHandle, tweetId);
+      body = await pillCache.wrap(`pill:${q.toLowerCase()}:${caHint ?? (multi ? "multi" : "")}:${tweetId}`, async () => {
+      const result = await resolveWithContext(q, caHint, pillHandle, tweetId, resolveCache, multi);
       // Several tokens use this ticker and nothing in the tweet says which: say so on the pill.
       if (result && result.confidence !== "high") return { changePct: null, ambiguous: true };
       if (!result || isMajor(result.pool.name.split(" / ")[0])) return { changePct: null };

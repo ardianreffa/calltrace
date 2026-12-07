@@ -1,5 +1,5 @@
 // Content script on x.com: marks cashtags / contract addresses and shows a hover card.
-import { extractAddresses, extractCashtags } from "./extract";
+import { extractAddresses, extractCashtags, pickTweetCa } from "./extract";
 import { shortDate } from "./format";
 import { CARD_CSS, pct, badgesHtml, callLogChipText, callLogHtml, brandHtml, callersHtml, chartHtml, detailsToggleHtml, earlierHtml, escapeHtml, exitLiquidityHtml, firstBuyersHtml, firstCallerHtml, footHtml, frontRunHtml, heroHtml, messageHtml, poolHtml, safetyHtml, statsHtml, tokenHtml } from "./card";
 import type { CallLogResult, PillResult, ResolveResult, SightingItem, SubmitResult, TweetSignals } from "./types";
@@ -27,14 +27,14 @@ function resolve(q: string, meta: TweetMeta, signals: TweetSignals = {}): Promis
   if (!globalThis.chrome?.runtime?.id) {
     return Promise.resolve({ ok: false, error: "Calltrace was updated. Refresh this tab (Cmd+R)." });
   }
-  const key = `${q}|${meta.tweetId ?? meta.t ?? ""}|${meta.ca ?? ""}`;
+  const key = `${q}|${meta.tweetId ?? meta.t ?? ""}|${meta.ca ?? ""}|${meta.multiCa ? "m" : ""}`;
   const hit = resolved.get(key);
   if (hit && Date.now() - hit.at < RESOLVE_TTL_MS) return hit.p;
   const attempt = new Promise<ResolveResult>((done) => {
     const timer = setTimeout(() => done({ ok: false, error: "timeout: backend did not answer in 10s" }), TIMEOUT_MS);
     try {
       chrome.runtime
-        .sendMessage({ type: "resolve", q, t: meta.t, tweet: meta.tweetId, handle: meta.handle, ...(meta.tweetId ? { signals } : {}), ...(meta.ca ? { ca: meta.ca } : {}) })
+        .sendMessage({ type: "resolve", q, t: meta.t, tweet: meta.tweetId, handle: meta.handle, ...(meta.tweetId ? { signals } : {}), ...(meta.ca ? { ca: meta.ca } : {}), ...(meta.multiCa ? { multiCa: true } : {}) })
         .then((r: ResolveResult | undefined) => done(r ?? { ok: false, error: "no answer from the extension background" }))
         .catch((e: unknown) => done({ ok: false, error: String(e) }))
         .finally(() => clearTimeout(timer));
@@ -59,15 +59,24 @@ function snowflakeToUnix(id: string): number | undefined {
   return Number.isFinite(ms) ? Math.floor(ms / 1000) : undefined;
 }
 
-interface TweetMeta { t?: number; tweetId?: string; handle?: string; ca?: string }
+interface TweetMeta { t?: number; tweetId?: string; handle?: string; ca?: string; multiCa?: boolean }
 
 // The tweet's own permalink: /<handle>/status/<id>. Prefer the one wrapping the <time> (the
 // timestamp link in the header); otherwise the first status link in the container.
-function metaIn(node: Element): TweetMeta | undefined {
-  const links = [...node.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]')];
-  const link = links.find((a) => a.querySelector("time")) ?? links[0];
+// A quoted tweet sits inside the quoting tweet (a div with role=link). Its links and time belong
+// to the quoted tweet, so they never count for a pill outside it (and vice versa).
+function foreignQuote(x: Element, pillEl: Element): boolean {
+  const q = x.closest('div[role="link"]');
+  return !!q && !q.contains(pillEl);
+}
+
+function metaIn(node: Element, pillEl: Element = node): TweetMeta | undefined {
+  const links = [...node.querySelectorAll<HTMLAnchorElement>('a[href*="/status/"]')].filter((a) => !foreignQuote(a, pillEl));
+  // The permalink is the link around the tweet's time; photo/video/analytics links come last.
+  const plain = (a: HTMLAnchorElement) => /^\/[A-Za-z0-9_]{1,15}\/status\/\d{15,20}\/?$/.test(a.getAttribute("href") ?? "");
+  const link = links.find((a) => a.querySelector("time")) ?? links.find(plain) ?? links[0];
   const m = link?.getAttribute("href")?.match(/^\/([A-Za-z0-9_]{1,15})\/status\/(\d{15,20})/);
-  const iso = node.querySelector("time[datetime]")?.getAttribute("datetime");
+  const iso = [...node.querySelectorAll("time[datetime]")].find((t) => !foreignQuote(t, pillEl))?.getAttribute("datetime");
   const isoMs = iso ? Date.parse(iso) : NaN;
   if (m) return { tweetId: m[2], handle: m[1], t: snowflakeToUnix(m[2]) };
   if (Number.isFinite(isoMs)) return { t: Math.floor(isoMs / 1000) };
@@ -79,17 +88,32 @@ function metaIn(node: Element): TweetMeta | undefined {
 // The contract address posted in the same tweet as a cashtag, if exactly one: the backend uses it
 // for the cashtag when its symbol matches (a CA in the tweet beats a ticker lookup).
 function tweetCa(anchor: Element): string | undefined {
-  const box = anchor.closest("article") ?? anchor.closest('[data-testid="tweetText"]');
-  const text = box?.querySelector('[data-testid="tweetText"]')?.textContent ?? box?.textContent ?? "";
-  const cas = extractAddresses(text);
-  return cas.length === 1 ? cas[0] : undefined;
+  return tweetCaInfo(anchor).ca;
+}
+
+// The pill's own tweet text (a quoted tweet has its own), without our pills.
+function ownTweetText(anchor: Element): string {
+  const own = anchor.closest(TEXT_SELECTOR);
+  if (own) return textWithoutPills(own);
+  const box = anchor.closest("article");
+  const t = box?.querySelector(TEXT_SELECTOR);
+  return t ? textWithoutPills(t) : box?.textContent ?? "";
+}
+
+// With several addresses in a tweet, the one the tweet vouches for (✅ official vs ❌ fake);
+// multi = more than one address and none clearly chosen, so the cashtag is ambiguous.
+function tweetCaInfo(anchor: Element): { ca?: string; multi: boolean } {
+  const text = ownTweetText(anchor);
+  const n = extractAddresses(text).length;
+  const ca = pickTweetCa(text);
+  return { ca, multi: n > 1 && !ca };
 }
 
 function tweetMeta(el: Element): TweetMeta {
   let node: Element | null = el.parentElement;
   for (let depth = 0; node && depth < 20; depth++, node = node.parentElement) {
     if (node === document.body || node.matches('main, [aria-label^="Timeline"], [data-testid="primaryColumn"]')) break;
-    const meta = metaIn(node);
+    const meta = metaIn(node, el);
     if (meta) return meta;
     if (node.matches('[data-testid="cellInnerDiv"]')) break;
   }
@@ -234,8 +258,10 @@ async function showCard(q: string, anchor: Element, refresh = false, flash = "")
   card.classList.add("open");
   placeCard(anchor);
   const req = ++cardRequest;
-  const meta = { ...tweetMeta(anchor), ...(q.startsWith("$") ? { ca: tweetCa(anchor) } : {}) };
-  if (!meta.ca) delete meta.ca;
+  const caInfo = q.startsWith("$") ? tweetCaInfo(anchor) : { multi: false };
+  const meta: TweetMeta = { ...tweetMeta(anchor), ...(caInfo.ca ? { ca: caInfo.ca } : {}), ...(caInfo.multi ? { multiCa: true } : {}) };
+  document.querySelectorAll("[data-ct-active]").forEach((p) => p.removeAttribute("data-ct-active"));
+  (anchor as HTMLElement).dataset.ctActive = "1";
   const t = meta.t;
   const res = await resolve(q, meta, meta.tweetId ? await tweetSignals(anchor) : {});
   // A slower answer for a pill hovered earlier must not replace the card of the current one.
@@ -257,7 +283,7 @@ async function showCard(q: string, anchor: Element, refresh = false, flash = "")
     <div class="top"><div class="glow"></div>${brandHtml(pinned)}${tokenHtml(p, symbol, res.imageUrl ?? null)}
       ${res.ambiguous ? `<div class="amb">Unverified match. Other tokens use this ticker: ${res.alternatives.map((a) => escapeHtml(a.name)).join(", ") || "none listed"}</div>` : ""}
     </div>
-    ${heroHtml(st, res.sinceTweetError ?? (t === undefined ? "tweet time not found on the page" : null), badgesHtml(tl, res.frontRun ?? null, res.frontRunError ?? null, res.fromLaunch ?? null))}
+    ${heroHtml(st, res.sinceTweetError ?? (t === undefined ? "tweet time not found on the page" : null), badgesHtml(tl, res.frontRun ?? null, res.frontRunError ?? null, res.fromLaunch ?? null), meta.handle)}
     ${statsHtml(p)}
     ${firstCallerHtml(tl, res.launchedAt ?? p.poolCreatedAt, res.frontRun ?? null)}
     ${detailsToggleHtml(detailsOpen)}
@@ -500,8 +526,8 @@ function pillKey(el: HTMLElement): string | undefined {
   const q = el.dataset.q;
   const meta = tweetMeta(el);
   if (!q || !meta.tweetId) return undefined;
-  const ca = q.startsWith("$") ? tweetCa(el) : undefined;
-  return `${q.toLowerCase()}|${meta.tweetId}|${ca ?? ""}|${meta.handle ?? ""}`;
+  const info = q.startsWith("$") ? tweetCaInfo(el) : { multi: false };
+  return `${q.toLowerCase()}|${meta.tweetId}|${info.ca ?? (info.multi ? "multi" : "")}|${meta.handle ?? ""}`;
 }
 
 function queuePill(key: string) {
@@ -529,7 +555,7 @@ function pumpPills() {
     const q = els[0].dataset.q ?? key.split("|")[0];
     pillBusy++;
     Promise.resolve()
-      .then(() => (extensionAlive() ? globalThis.chrome.runtime.sendMessage({ type: "pill", q, tweet, ...(ca ? { ca } : {}), ...(handle ? { handle } : {}) }) : undefined))
+      .then(() => (extensionAlive() ? globalThis.chrome.runtime.sendMessage({ type: "pill", q, tweet, ...(ca && ca !== "multi" ? { ca } : {}), ...(ca === "multi" ? { multiCa: true } : {}), ...(handle ? { handle } : {}) }) : undefined))
       .then((r: PillResult | undefined) => {
         const now = pillsFor(key);
         if (!r) return;
@@ -650,7 +676,11 @@ async function queueSighting(textEl: HTMLElement) {
   if (!meta.tweetId || !meta.handle || sightSeen.has(meta.tweetId)) return;
   const text = textWithoutPills(textEl);
   const tags = [...new Set(extractCashtags(text).map((t) => t.toUpperCase()))].map((t) => `$${t}`);
-  const qs = [...extractAddresses(text).slice(0, 1), ...tags].slice(0, 3);
+  // Several addresses: only the one the tweet vouches for; none chosen = nothing safe to record.
+  const addrs = extractAddresses(text);
+  const picked = pickTweetCa(text);
+  if (addrs.length > 1 && !picked) return;
+  const qs = [...(picked ? [picked] : []), ...tags].slice(0, 3);
   if (!qs.length) return;
   sightSeen.add(meta.tweetId);
   sightQueue.push({ tweet: meta.tweetId, handle: meta.handle, qs, signals: await tweetSignals(textEl) });
@@ -680,6 +710,18 @@ function scanTweetText(textEl: HTMLElement) {
   // tweet's CA (backend "ca" hint), so no second pill for the address.
   const hasCashtagPill = !!textEl.querySelector('[data-calltrace="pill"]:not([data-kind="ca"])');
   const caPill = textEl.querySelector<HTMLElement>('[data-calltrace="pill"][data-kind="ca"]');
+  const allCas = extractAddresses(textWithoutPills(textEl));
+  if (allCas.length > 1) {
+    // Several addresses ("✅ official" next to "❌ fake"): each one gets its own pill, inline.
+    for (const ca of allCas) {
+      if ([...textEl.querySelectorAll<HTMLElement>('[data-calltrace="pill"][data-kind="ca"]')].some((p) => p.dataset.q === ca)) continue;
+      const el = pill(ca);
+      el.dataset.kind = "ca";
+      insertAfterText(textEl, ca, el);
+      stats.caPills++;
+    }
+    return;
+  }
   if (hasCashtagPill) {
     if (caPill) caPill.parentNode?.removeChild(caPill);
     return;
@@ -694,6 +736,20 @@ function scanTweetText(textEl: HTMLElement) {
       stats.caPills++;
     }
   }
+}
+
+// Puts el right after the first text occurrence of needle inside root (else at the end).
+function insertAfterText(root: Element, needle: string, el: HTMLElement) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let n = walker.nextNode() as Text | null; n; n = walker.nextNode() as Text | null) {
+    if (n.parentElement?.closest("[data-calltrace]")) continue;
+    const i = n.data.indexOf(needle);
+    if (i < 0) continue;
+    const rest = n.splitText(i + needle.length);
+    rest.parentNode?.insertBefore(el, rest);
+    return;
+  }
+  root.append(el);
 }
 
 // After the extension is reloaded, this (old) content script keeps running in open tabs but can
