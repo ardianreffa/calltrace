@@ -60,7 +60,8 @@ describe("isMajor", () => {
     const { isMajor } = await import("../src/majors.js");
     for (const s of ["BTC", "$zec", "HYPE", "USDC", "WETH"]) expect(isMajor(s)).toBe(true);
     expect(isMajor("XYZ", "Wrapped Bitcoin (Wormhole)")).toBe(true);
-    for (const s of ["BONK", "WIF", "Fartcoin", "mihao", "ANSEM", "JUP"]) expect(isMajor(s)).toBe(false);
+    for (const s of ["BONK", "WIF", "Fartcoin", "mihao", "ANSEM", "Suzy"]) expect(isMajor(s)).toBe(false);
+    for (const s of ["STRK", "JUP", "TSLAx", "ZK"]) expect(isMajor(s)).toBe(true);
   });
 });
 
