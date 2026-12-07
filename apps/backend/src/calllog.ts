@@ -16,7 +16,7 @@ export interface CallLogEntry {
   priceNow: number | null;
   changePct: number | null;
   mentions: number; // tweets by this handle about the token we have seen
-  frontRun: FrontRunStatus | "pending" | null; // null = no public wallet on file
+  frontRun: FrontRunStatus | "pending" | "unconfirmed" | null; // null = no public wallet on file; unconfirmed = X did not confirm the tweet author, so no flag
 }
 
 export interface CallLog {
@@ -54,7 +54,7 @@ export function median(xs: number[]): number | null {
 }
 
 export function summarize(handle: string, entries: CallLogEntry[], hasWallet: boolean): CallLog {
-  const done = entries.filter((e) => e.frontRun && e.frontRun !== "pending");
+  const done = entries.filter((e) => e.frontRun && e.frontRun !== "pending" && e.frontRun !== "unconfirmed");
   return {
     handle,
     count: entries.length,

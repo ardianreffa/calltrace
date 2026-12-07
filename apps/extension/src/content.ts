@@ -469,7 +469,7 @@ card.addEventListener("mouseleave", hideCard);
 // itself. It adds a small "CT" pill right after it; the pill opens our card.
 function pill(q: string): HTMLElement {
   const el = document.createElement("span");
-  el.title = "Calltrace: check this token";
+  el.title = "Calltrace: check this token. Data by CoinGecko API.";
   el.dataset.calltrace = "pill";
   el.innerHTML = PILL_ICON;
   el.append("TRACE");
@@ -567,7 +567,7 @@ function paintPill(el: HTMLElement, l: PillLabel) {
     label ??= make();
     delete label.dataset.loading;
     label.innerHTML = `<span style="opacity:.5">·</span> <span style="color:#F5B83D">?</span>`;
-    el.title = "Calltrace: several tokens use this ticker and the tweet has no contract address. Hover to see the best match.";
+    el.title = "Calltrace: several tokens use this ticker and the tweet has no contract address. Hover to see the best match. Data by CoinGecko API.";
     return;
   }
   label ??= make();
@@ -576,7 +576,7 @@ function paintPill(el: HTMLElement, l: PillLabel) {
   const color = c < 0 ? "#FF8A75" : "#A6E05A";
   const loss = l.atLossPct !== null && l.atLossPct !== undefined ? ` · ${l.atLossPct}% at loss` : "";
   label.innerHTML = `<span style="opacity:.5">·</span> <span style="color:${color}">${pct(c)}</span>${loss ? `<span style="color:rgba(255,255,255,.75)">${loss}</span>` : ""}`;
-  el.title = `Calltrace: ${pct(c)} since this tweet${loss ? `, ${l.atLossPct}% of wallets that bought after it are at a loss` : ""}. Hover for details.`;
+  el.title = `Calltrace: ${pct(c)} since this tweet${loss ? `, ${l.atLossPct}% of wallets that bought after it are at a loss` : ""}. Hover for details. Data by CoinGecko API.`;
 }
 
 // Stores the label for the pill's key and paints every pill with that key.
@@ -898,7 +898,7 @@ const RESERVED_PATHS = new Set(["home", "explore", "notifications", "messages", 
 function chipFill(chip: HTMLElement, log: Extract<CallLogResult, { ok: true }>) {
   const t = callLogChipText(log);
   chip.innerHTML = `${PILL_ICON}<span>CALL LOG</span><span style="opacity:.5">·</span><span>${escapeHtml(t.main)}</span>${t.warn ? `<span style="opacity:.5">·</span><span style="color:#FF8A75">${escapeHtml(t.warn)}</span>` : ""}`;
-  chip.title = `Calltrace: Solana calls by @${log.handle} seen by Calltrace. Click for the list.`;
+  chip.title = `Calltrace: Solana calls by @${log.handle} seen by Calltrace. Click for the list. Data by CoinGecko API.`;
   chip.style.display = "inline-flex";
 }
 

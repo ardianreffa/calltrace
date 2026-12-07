@@ -165,7 +165,7 @@ export interface CallLogEntry {
   priceNow: number | null;
   changePct: number | null;
   mentions: number;
-  frontRun: "sold_into_call" | "bought_before" | "no_trades" | "no_known_wallet" | "pending" | null;
+  frontRun: "sold_into_call" | "bought_before" | "no_trades" | "no_known_wallet" | "pending" | "unconfirmed" | null;
 }
 export interface CallLog { handle: string; count: number; medianPct: number | null; frontRuns: number; holdingBefore?: number; checked: number; hasWallet: boolean; calls: CallLogEntry[] }
 export interface CallLogRequest { type: "calllog"; handle: string }

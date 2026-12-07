@@ -184,6 +184,22 @@ export function createApp(
     }
     return tl;
   }
+  // A front-run flag names a real person, so it is only shown for a call whose author X itself
+  // confirms (oEmbed): sightings are client-claimed and anyone could pair a handle with a tweet
+  // id timed right after that handle's wallet bought. Seeded and user-added calls were already
+  // checked. true = confirmed, false = someone else's tweet (or deleted), null = X unreachable.
+  const confirmAuthor = async (call: CallRecord): Promise<boolean | null> => {
+    if (call.verified === true || call.source === "seed" || call.source === "user") return true;
+    if (call.verified === false) return false;
+    const key = `author:${call.tweetId}:${call.handle.toLowerCase()}`;
+    let ok = authorCache.get(key);
+    if (ok === undefined) {
+      ok = await verifyAuthor(call.handle, call.tweetId, webFetch).catch(() => null);
+      authorCache.set(key, ok, ok === null ? 5 * 60_000 : undefined);
+      if (ok !== null) await store.setVerified(call.tweetId, ok).catch((err) => console.warn("[calltrace] save verified failed:", err instanceof Error ? err.message : err));
+    }
+    return ok;
+  };
   let client: CoinGecko | undefined;
   const cg = () => (client ??= makeClient());
 
@@ -220,6 +236,7 @@ export function createApp(
   app.get("/resolve", async (c) => {
     const q = (c.req.query("q") ?? "").trim();
     if (!q) return c.json({ error: "missing q" }, 400);
+    if (!SIGHT_QUERY.test(q)) return c.json({ error: "expected a $cashtag or a Solana address" }, 400);
 
     const caParam = c.req.query("ca")?.trim();
     const caHint = caParam && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(caParam) ? caParam : undefined;
@@ -459,7 +476,10 @@ export function createApp(
           if (!wallets.length) return null;
           const key = `fr:${wallets.map((w) => w.wallet).sort().join(",")}:${first.tokenAddress}:${first.tweetId}`;
           try {
-            return (await withTimeout(frontRunCache.wrap(key, () => checkFrontRun(cg(), handle, wallets, first.tokenAddress, t)), PART_MS.frontRun, "front-run check")).status;
+            const status = (await withTimeout(frontRunCache.wrap(key, () => checkFrontRun(cg(), handle, wallets, first.tokenAddress, t)), PART_MS.frontRun, "front-run check")).status;
+            if (status !== "sold_into_call" && status !== "bought_before") return status;
+            const ok = await withTimeout(confirmAuthor(first), 4000, "author check");
+            return ok === true ? status : ok === false ? "unconfirmed" : "pending";
           } catch { return "pending"; }
         })();
         const [byPool, priceAtTweet, frontRun] = await Promise.all([pricesP, atTweetP, frontRunP]);
@@ -507,6 +527,8 @@ export function createApp(
             const key = `fr:${wallets.map((w) => w.wallet).sort().join(",")}:${first.tokenAddress}:${first.tweetId}`;
             const fr = await withTimeout(frontRunCache.wrap(key, () => checkFrontRun(cg(), handle, wallets, first.tokenAddress, t)), Math.min(left, PART_MS.frontRun), "front-run check").catch(() => null);
             if (!fr || (fr.status !== "sold_into_call" && fr.status !== "bought_before") || fr.boughtBeforeUsd <= 0) continue;
+            // Public page with real handles: only calls whose author X confirms.
+            if ((await withTimeout(confirmAuthor(first), Math.max(500, deadline - Date.now()), "author check").catch(() => null)) !== true) continue;
             found.push({
               handle, tokenAddress: first.tokenAddress, poolAddress: first.poolAddress, symbol: null, tweetId: first.tweetId, tweetedAt: first.tweetedAt,
               priceAtTweet: first.priceAtTweet, changePct: null, status: fr.status, boughtBeforeUsd: fr.boughtBeforeUsd, soldAfterUsd: fr.soldAfterUsd,

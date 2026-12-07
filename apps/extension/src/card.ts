@@ -359,11 +359,11 @@ function compact(n: number): string {
 const YOUNG_FIRST_VIEW_MS = 7 * 86_400_000;
 export function firstCallerHtml(tl: Timeline | null, poolCreatedAt: string | null, fr: FrontRunCheck | null = null): string {
   if (fr && isSoldIntoCall(fr)) {
-    return `<div class="fc frs"><div class="hd mono"><span>⚠ Sold into call</span><span>details below</span></div>
+    return `<div class="fc frs"><div class="hd mono"><span>⚠ Sold into call</span><span>indication · details below</span></div>
       <div class="line">@${escapeHtml(fr.handle)}'s wallet bought <b>${usd(fr.boughtBeforeUsd)}</b> before this tweet and sold <b>${usd(fr.soldAfterUsd)}</b> after it.</div></div>`;
   }
   if (fr && isHoldingBefore(fr)) {
-    return `<div class="fc frh"><div class="hd mono"><span>Holding before tweet</span><span>details below</span></div>
+    return `<div class="fc frh"><div class="hd mono"><span>Holding before tweet</span><span>indication · details below</span></div>
       <div class="line">@${escapeHtml(fr.handle)}'s wallet bought <b>${usd(fr.boughtBeforeUsd)}</b> before this tweet${fr.soldAfterUsd > 0 ? ` and sold ${usd(fr.soldAfterUsd)} later` : ", no sell into the call"}.</div></div>`;
   }
   if (!tl) return "";
@@ -402,7 +402,7 @@ export function firstBuyersHtml(fb: FirstBuyers | null, error: string | null): s
   }
   const rows = fb.buyers.map((b, i) => {
     const w = SOLANA_ADDR.test(b.wallet)
-      ? `<a class="h" href="https://solscan.io/account/${b.wallet}" target="_blank" rel="noopener" title="Wallet on Solscan">${escapeHtml(shortAddr(b.wallet))}</a>`
+      ? `<a class="h" href="https://solscan.io/account/${encodeURIComponent(b.wallet)}" target="_blank" rel="noopener" title="Wallet on Solscan">${escapeHtml(shortAddr(b.wallet))}</a>`
       : `<span class="h">${escapeHtml(shortAddr(b.wallet))}</span>`;
     const safeSrc = b.kolSourceUrl && /^https:\/\//i.test(b.kolSourceUrl) ? b.kolSourceUrl : null;
     const creator = b.isCreator ? `<span class="kol" title="Token creator wallet (CoinGecko)">creator</span>` : "";

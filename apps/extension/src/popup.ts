@@ -24,42 +24,6 @@ const sightingBox = document.getElementById("sighting") as HTMLInputElement;
 chrome.storage.local.get({ sighting: true }).then((v) => { sightingBox.checked = v.sighting !== false; });
 sightingBox.addEventListener("change", () => { chrome.storage.local.set({ sighting: sightingBox.checked }); });
 
-// "Diagnose this tab": reports what the content script sees on the current page, so a screenshot
-// of the popup tells us whether the script runs and what X's cashtag markup looks like.
-async function diagnose() {
-  const out = document.getElementById("diag")!;
-  out.textContent = "Checking…";
-  const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
-  if (!tab?.id) { out.textContent = "No active tab"; return; }
-  try {
-    const [res] = await chrome.scripting.executeScript({
-      target: { tabId: tab.id },
-      func: () => {
-        const ct = (globalThis as any).__calltrace;
-        const dollarLinks = [...document.querySelectorAll("a")].filter((a) => /^\$[A-Za-z]/.test((a.textContent ?? "").trim()));
-        const sample = dollarLinks[0];
-        return {
-          url: location.href.slice(0, 80),
-          contentScript: ct ? `v${ct.version()} running` : "NOT running on this tab",
-          stats: ct?.stats ?? null,
-          articles: document.querySelectorAll("article").length,
-          tweetText: document.querySelectorAll('[data-testid="tweetText"]').length,
-          timeTags: document.querySelectorAll("time").length,
-          timeWithDatetime: document.querySelectorAll("time[datetime]").length,
-          statusLinks: document.querySelectorAll('a[href*="/status/"]').length,
-          firstTime: document.querySelector("time")?.outerHTML.slice(0, 160) ?? null,
-          dollarLinks: dollarLinks.length,
-          sampleLink: sample ? sample.outerHTML.slice(0, 300) : null,
-          sampleParent: sample?.parentElement ? sample.parentElement.outerHTML.slice(0, 200) : null,
-        };
-      },
-    });
-    out.textContent = JSON.stringify(res.result, null, 1);
-  } catch (e) {
-    out.textContent = `Cannot inspect this tab: ${String(e)}`;
-  }
-}
-document.getElementById("diagnose")!.addEventListener("click", diagnose);
 
 // Card view: floating hover card or Chrome's side panel. Picking Sidebar opens the panel right
 // away (the popup click is the user gesture Chrome requires).
