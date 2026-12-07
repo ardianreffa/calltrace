@@ -55,6 +55,25 @@ describe("content script", () => {
     expect(art.querySelectorAll('[data-calltrace="pill"]:not([data-kind="ca"])').length).toBe(1);
   });
 
+  it("puts the pill right after a cashtag even when the whole text block is a role=link (translated timeline tweet)", async () => {
+    const art = document.createElement("article");
+    art.innerHTML = '<div role="link" tabindex="0"><div dir="auto"><span>Then, the </span><a href="/search?q=%24Suzy">$Suzy</a><span> meme pumped</span></div></div>';
+    document.body.append(art);
+    await new Promise((r) => setTimeout(r, 50));
+    const a = art.querySelector("a")!;
+    expect((a.nextElementSibling as HTMLElement)?.dataset.calltrace).toBe("pill");
+    expect(art.querySelectorAll('[data-calltrace="pill"]').length).toBe(1);
+  });
+
+  it("handles a tweetText that sits inside a role=link block", async () => {
+    const art = document.createElement("article");
+    art.innerHTML = '<div role="link"><div data-testid="tweetText"><span>buy </span><a href="/search?q=%24BONKX">$BONKX</a><span> now</span></div></div>';
+    document.body.append(art);
+    await new Promise((r) => setTimeout(r, 50));
+    const a = art.querySelector("a")!;
+    expect((a.nextElementSibling as HTMLElement)?.dataset.calltrace).toBe("pill");
+  });
+
   it("finds cashtag links with any href inside article div[lang]", async () => {
     const art = document.createElement("article");
     art.innerHTML = '<div lang="en">look <a href="/i/cashtag/BONK" role="link">$BONK</a></div>';

@@ -95,6 +95,18 @@ chrome.runtime.onMessage.addListener((msg: ResolveRequest | SightingsRequest | S
       .catch((e) => reply({ ok: false, error: String(e) }));
     return true;
   }
+  if ((msg as { type?: string })?.type === "quote") {
+    const m = msg as unknown as { pool?: string; t?: number };
+    const p = new URLSearchParams({ pool: String(m.pool ?? "") });
+    if (m.t) p.set("t", String(m.t));
+    fetch(`${__CALLTRACE_API__}/quote?${p}`, { signal: AbortSignal.timeout(10_000) })
+      .then(async (res) => {
+        const body = await res.json().catch(() => ({}));
+        reply(res.ok ? { ok: true, ...body } : { ok: false, error: body.error ?? `HTTP ${res.status}` });
+      })
+      .catch((e) => reply({ ok: false, error: String(e) }));
+    return true;
+  }
   if (msg?.type === "pill") {
     const p = new URLSearchParams({ q: String(msg.q ?? ""), tweet: String(msg.tweet ?? "") });
     if (msg.ca && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(msg.ca)) p.set("ca", msg.ca);

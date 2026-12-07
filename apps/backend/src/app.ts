@@ -48,6 +48,7 @@ export function createApp(
   // Best finished window so far for a lookup still running, so a timeout can show it.
   const exitProgress = new TtlCache<ExitLiquidity>(10 * 60_000);
   const pillCache = new TtlCache<any>(5 * 60_000);
+  const quoteCache = new TtlCache<ReturnType<typeof toPoolSummary> | null>(20_000);
   const casesCache = new TtlCache<{ cases: RealCase[]; updatedAt: string }>(30 * 60_000);
   // Short: a cleanup (calls:audit) or new sightings should show up on the next open.
   const callLogCache = new TtlCache<CallLog>(30_000);
@@ -148,6 +149,7 @@ export function createApp(
     "/calllog": new RateLimiter(Number(process.env.RL_CALLLOG_PER_MIN ?? 30), 60_000),
     "/pill": new RateLimiter(Number(process.env.RL_PILL_PER_MIN ?? 120), 60_000),
     "/cases": new RateLimiter(30, 60_000),
+    "/quote": new RateLimiter(Number(process.env.RL_QUOTE_PER_MIN ?? 60), 60_000),
   };
   app.use("*", async (c, next) => {
     const rl = limits[new URL(c.req.url).pathname];
@@ -496,6 +498,37 @@ export function createApp(
   // GET /pill?q=$WIF&ca=&tweet=&handle=  A light answer for the label on a tweet's pill: price
   // change since the tweet, plus the exit-liquidity share when a hover already computed it.
   // Never records a call and never starts the heavy trades lookups.
+  // GET /quote?pool=<addr>&t=<unix> : the light refresh for an open card (Sidebar live mode).
+  // One pools/multi call (cached 20s, shared by everyone watching the pool) for price, cap and
+  // changes, plus the since-tweet history from its own cache, re-priced at the fresh price.
+  // The heavy parts (exit liquidity, first buyers, front-run) are not touched here.
+  app.get("/quote", async (c) => {
+    const pool = (c.req.query("pool") ?? "").trim();
+    if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(pool)) return c.json({ error: "expected pool" }, 400);
+    const t = Number(c.req.query("t"));
+    try {
+      const fresh = await quoteCache.wrap(`quote:${pool}`, async () => {
+        const res = await withTimeout(cg().poolsMulti([pool]), PART_MS.info, "price");
+        const raw = (res.data ?? [])[0];
+        return raw ? toPoolSummary(raw) : null;
+      });
+      if (!fresh) return c.json({ error: "pool not found" }, 404);
+      let since: SinceTweet | null = null;
+      if (Number.isFinite(t) && t > 0) {
+        try {
+          const st = await withTimeout(sinceCache.wrap(`since:${pool}:${Math.floor(t / 60)}`, () => sinceTweet(cg(), pool, Math.floor(t), fresh.priceUsd)), PART_MS.since, "price history");
+          if (st && fresh.priceUsd !== null && st.priceAtTweet > 0) {
+            const peak = Math.max(st.peakSinceTweet ?? 0, fresh.priceUsd);
+            since = { ...st, changePct: ((fresh.priceUsd - st.priceAtTweet) / st.priceAtTweet) * 100, peakSinceTweet: peak, peakAt: peak === fresh.priceUsd && peak !== st.peakSinceTweet ? new Date().toISOString() : st.peakAt };
+          } else since = st;
+        } catch { /* price still refreshes */ }
+      }
+      return c.json({ pool: fresh, sinceTweet: since, at: new Date().toISOString(), attribution: ATTRIBUTION });
+    } catch (err) {
+      return c.json({ error: err instanceof Error ? err.message : "quote failed" }, 502);
+    }
+  });
+
   app.get("/pill", async (c) => {
     const q = (c.req.query("q") ?? "").trim();
     const tweetId = (c.req.query("tweet") ?? "").trim();

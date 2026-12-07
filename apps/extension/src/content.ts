@@ -697,7 +697,7 @@ function scanTweetText(textEl: HTMLElement) {
     if (!CASHTAG_TEXT.test(text)) return;
     const inner = [...el.querySelectorAll<HTMLElement>("*")].some((c) => !c.dataset.calltrace && (c.textContent ?? "").trim() === text);
     if (inner) return; // a child carries the same text; handle the innermost one only
-    const target = (el.closest("a, [role='link']") as HTMLElement | null) ?? el;
+    const target = linkWrapper(el, text);
     if (!textEl.contains(target) || isPill(target.nextElementSibling)) return;
     const tag = extractCashtags(text)[0];
     if (tag) { target.after(pill(`$${tag}`)); stats.cashtagPills++; }
@@ -873,6 +873,14 @@ function scan() {
   scanLooseCashtags();
 }
 
+// The link that wraps just this cashtag (its whole text is the cashtag), else the element itself.
+// X sometimes wraps a whole text block (translated text in the timeline) in a role=link div:
+// that container is not the cashtag's wrapper, and the pill still goes right after the cashtag.
+function linkWrapper(el: HTMLElement, text: string): HTMLElement {
+  const w = el.closest<HTMLElement>("a, [role='link']");
+  return w && (w.textContent ?? "").trim() === text ? w : el;
+}
+
 // Cashtag links inside a tweet but outside the known text containers (X's "Translated from ..."
 // text, new layouts): still get a pill, so no cashtag on a tweet is left without one.
 function scanLooseCashtags() {
@@ -880,7 +888,8 @@ function scanLooseCashtags() {
     if (el.closest(TEXT_SELECTOR) || el.closest("[data-calltrace]") || el.querySelector("[data-calltrace]")) return;
     const text = (el.textContent ?? "").trim();
     if (!CASHTAG_TEXT.test(text) || isPill(el.nextElementSibling)) return;
-    if (el.parentElement?.closest("a, [role='link']")) return; // the outer link carries it
+    const outer = el.parentElement?.closest("a, [role='link']");
+    if (outer && (outer.textContent ?? "").trim() === text) return; // the outer link carries the pill
     const tag = extractCashtags(text)[0];
     if (tag) { el.after(pill(`$${tag}`)); stats.cashtagPills++; }
   });
