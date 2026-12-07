@@ -89,21 +89,17 @@ describe("content script", () => {
     }));
   });
 
-  it("steps the card size with the smaller / bigger buttons, within limits", async () => {
+  it("toggles the card between normal and big with one header button whose icon follows", async () => {
     const host = [...document.documentElement.children].find((e) => (e as HTMLElement).shadowRoot) as HTMLElement;
     const c = host.shadowRoot!.querySelector<HTMLElement>(".card")!;
-    const out = () => c.querySelector<HTMLButtonElement>(".zoomout")!;
-    const inn = () => c.querySelector<HTMLButtonElement>(".zoomin")!;
-    out().click();
-    expect(c.style.transform).toBe("scale(0.9)");
-    for (let i = 0; i < 5; i++) out().click();
-    expect(c.style.transform).toBe("scale(0.75)");
-    expect(out().disabled).toBe(true);
-    for (let i = 0; i < 10; i++) inn().click();
+    const btn = () => c.querySelector<HTMLButtonElement>(".zoom")!;
+    expect(btn().title).toBe("Bigger card");
+    btn().click();
     expect(c.style.transform).toBe("scale(1.3)");
-    expect(inn().disabled).toBe(true);
-    for (let i = 0; i < 3; i++) out().click();
+    expect(btn().title).toBe("Smaller card");
+    btn().click();
     expect(c.style.transform).toBe("");
+    expect(btn().title).toBe("Bigger card");
     expect(c.querySelector(":scope > .resize")).not.toBeNull();
   });
 

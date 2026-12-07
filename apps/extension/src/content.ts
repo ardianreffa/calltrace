@@ -192,7 +192,10 @@ async function tweetSignals(anchor: Element): Promise<TweetSignals> {
 // (smaller / bigger) and the grip in the bottom-right corner drags it. Remembered. Default 1.
 const MIN_SCALE = 0.75;
 const MAX_SCALE = 1.3;
-const STEP = 0.1;
+// The header toggle jumps between normal (1) and big (MAX_SCALE); the corner grip goes anywhere.
+const BIG_FROM = 1.15;
+const GROW_ICON = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg>`;
+const SHRINK_ICON = `<svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg>`;
 let cardScale = 1;
 const scale = () => cardScale;
 const clampScale = (v: number) => Math.round(Math.min(MAX_SCALE, Math.max(MIN_SCALE, v)) * 100) / 100;
@@ -202,8 +205,14 @@ function applySize() {
   card.style.transformOrigin = "top left";
   card.style.transform = s === 1 ? "" : `scale(${s})`;
   card.style.maxHeight = `calc((100vh - 16px) / ${s})`;
-  card.querySelectorAll<HTMLButtonElement>(".zoomout").forEach((b) => { b.disabled = s <= MIN_SCALE; });
-  card.querySelectorAll<HTMLButtonElement>(".zoomin").forEach((b) => { b.disabled = s >= MAX_SCALE; });
+  const big = s >= BIG_FROM;
+  card.querySelectorAll<HTMLButtonElement>(".zoom").forEach((b) => {
+    if (b.dataset.big === String(big)) return;
+    b.dataset.big = String(big);
+    b.innerHTML = big ? SHRINK_ICON : GROW_ICON;
+    b.title = big ? "Smaller card" : "Bigger card";
+    b.setAttribute("aria-label", b.title);
+  });
   // The corner grip lives outside the rendered content, so a re-render never drops it.
   if (!card.querySelector(":scope > .resize")) {
     const g = document.createElement("div");
@@ -334,8 +343,7 @@ function setDetails(open: boolean) {
 card.addEventListener("click", (e) => {
   const t = e.target as Element | null;
   if (t?.closest(".more")) { e.preventDefault(); e.stopPropagation(); setDetails(!detailsOpen); return; }
-  if (t?.closest(".zoomout")) { e.preventDefault(); e.stopPropagation(); setScale(cardScale - STEP); return; }
-  if (t?.closest(".zoomin")) { e.preventDefault(); e.stopPropagation(); setScale(cardScale + STEP); return; }
+  if (t?.closest(".zoom")) { e.preventDefault(); e.stopPropagation(); setScale(cardScale >= BIG_FROM ? 1 : MAX_SCALE); return; }
   if (t?.closest(".info")) { e.preventDefault(); e.stopPropagation(); card.querySelector(".note")?.classList.toggle("show"); }
 });
 

@@ -42,7 +42,6 @@ export const CARD_CSS = `
   .pin{width:28px;height:28px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;color:rgba(255,255,255,.75);background:rgba(5,6,5,.5);border:1px solid rgba(255,255,255,.22);padding:0}
   .zoom{width:28px;height:28px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;cursor:pointer;color:rgba(255,255,255,.75);background:rgba(5,6,5,.5);border:1px solid rgba(255,255,255,.22);padding:0}
   .zoom:hover:not(:disabled),.pin:hover{border-color:#8DC63F;color:#fff}
-  .zoom:disabled{opacity:.35;cursor:default}
   .resize{position:absolute;right:2px;bottom:2px;width:16px;height:16px;display:flex;align-items:center;justify-content:center;cursor:nwse-resize;color:rgba(255,255,255,.45);z-index:3;touch-action:none}
   .resize:hover{color:#A6E05A}
   .card.pinned .pin{color:#050605;background:#8DC63F;border-color:#8DC63F}
@@ -194,7 +193,7 @@ export const SOLANA_BADGE = `<span class="chain" title="Solana">SOLANA</span>`;
 // Brand row: icon + CALLTRACE, the SOLANA badge, and the pin button.
 export function brandHtml(pinned: boolean): string {
   return `<div class="brand" title="Drag to move"><span class="grip" aria-hidden="true"><svg width="24" height="10" viewBox="0 0 24 10" fill="currentColor"><circle cx="4" cy="2.5" r="1.9"/><circle cx="12" cy="2.5" r="1.9"/><circle cx="20" cy="2.5" r="1.9"/><circle cx="4" cy="8" r="1.9"/><circle cx="12" cy="8" r="1.9"/><circle cx="20" cy="8" r="1.9"/></svg></span><div class="l">${MARK}<span class="name">CALLTRACE</span></div>
-    <div class="r">${SOLANA_BADGE}<button class="zoom zoomout" type="button" aria-label="Smaller card" title="Smaller card"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14h6v6M20 10h-6V4M14 10l7-7M3 21l7-7"/></svg></button><button class="zoom zoomin" type="button" aria-label="Bigger card" title="Bigger card"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button><button class="pin" type="button" aria-label="${pinned ? "Unpin card" : "Pin card"}" title="${pinned ? "Unpin (Esc)" : "Pin open"}">${PIN}</button></div></div>`;
+    <div class="r">${SOLANA_BADGE}<button class="zoom" type="button" aria-label="Bigger card" title="Bigger card"><svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 3h6v6M9 21H3v-6M21 3l-7 7M3 21l7-7"/></svg></button><button class="pin" type="button" aria-label="${pinned ? "Unpin card" : "Pin card"}" title="${pinned ? "Unpin (Esc)" : "Pin open"}">${PIN}</button></div></div>`;
 }
 
 export function messageHtml(text: string, pinned: boolean): string {
