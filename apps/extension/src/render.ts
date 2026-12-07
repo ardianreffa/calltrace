@@ -18,7 +18,7 @@ export function tokenCardHtml(res: Ok, opts: { pinned: boolean; detailsOpen: boo
     <div class="top"><div class="glow"></div>${brandHtml(opts.pinned)}${tokenHtml(p, symbol, res.imageUrl ?? null)}
       ${res.ambiguous ? `<div class="amb">Unverified match. Other tokens use this ticker: ${res.alternatives.map((a) => escapeHtml(a.name)).join(", ") || "none listed"}</div>` : ""}
     </div>
-    ${heroHtml(st, res.sinceTweetError ?? (opts.tweetTimeKnown ? null : "tweet time not found on the page"), badgesHtml(tl, res.frontRun ?? null, res.frontRunError ?? null, res.fromLaunch ?? null), opts.who)}
+    ${heroHtml(st, res.sinceTweetError ?? (opts.tweetTimeKnown ? null : "tweet time not found on the page"), badgesHtml(tl, res.frontRun ?? null, res.frontRunError ?? null, res.fromLaunch ?? null), opts.who, p)}
     ${statsHtml(p)}
     ${firstCallerHtml(tl, res.launchedAt ?? p.poolCreatedAt, res.frontRun ?? null)}
     ${detailsToggleHtml(opts.detailsOpen)}

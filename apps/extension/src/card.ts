@@ -169,6 +169,7 @@ export const CARD_CSS = `
   .kol{font:500 9px ${MONO};text-transform:uppercase;letter-spacing:.05em;padding:2px 5px;border-radius:3px;background:rgba(245,184,61,.14);color:#F5B83D;border:1px solid rgba(245,184,61,.5)}
   .row.fb .p a{font-size:12.5px}
   .tok .l{flex:1;min-width:0} .chg{display:flex;gap:10px;justify-content:flex-end;margin-top:6px;font:500 9.5px ${MONO};letter-spacing:.04em;white-space:nowrap} .chg i{font-style:normal;color:rgba(255,255,255,.5)} .sym.long{font-size:17px} .sym.xlong{font-size:14px;letter-spacing:-.02em}
+  .capline{margin-top:6px;font-size:12px;color:rgba(255,255,255,.75)} .capline b{font-weight:500;color:#fff} .capline b.up{color:#A6E05A} .capline b.down{color:#FF8A75}
   .story{margin-top:8px;font-size:12px;color:rgba(255,255,255,.75)} .story b{font-weight:500}
   .badge.hold{background:rgba(245,184,61,.14);border-color:#F5B83D;color:#F5B83D}
   .fc.frh .hd span:first-child{color:#F5B83D} .fc.frh .line{margin-top:6px;font-size:12.5px} .fc.frh b{font-weight:500;color:#fff}
@@ -265,7 +266,26 @@ function sinceLabel(who: string | undefined, tweetedAt?: string): string {
   return `Since ${w} · ${escapeHtml(when)}`;
 }
 
-export function heroHtml(st: SinceTweet | null, error: string | null, badges = "", who?: string): string {
+// "Called at $280K MC → now $544K MC": the tweet-time cap is the current cap scaled by the
+// price change (same supply), so it needs no extra lookup. FDV when there is no market cap.
+function capUsd(n: number): string {
+  if (n >= 1e9) return `$${(n / 1e9).toFixed(2)}B`;
+  if (n >= 1e6) return `$${(n / 1e6).toFixed(n >= 1e8 ? 0 : 1)}M`;
+  if (n >= 1e3) return `$${(n / 1e3).toFixed(n >= 1e5 ? 0 : 1)}K`;
+  return `$${Math.round(n)}`;
+}
+
+export function capLineHtml(st: SinceTweet, p: Pick<PoolSummary, "priceUsd" | "marketCapUsd" | "fdvUsd">): string {
+  const nowCap = p.marketCapUsd || p.fdvUsd || null;
+  const price = p.priceUsd ?? 0;
+  if (!nowCap || !(price > 0) || !(st.priceAtTweet > 0)) return "";
+  const label = p.marketCapUsd ? "MC" : "FDV";
+  const atCap = nowCap * (st.priceAtTweet / price);
+  const cls = nowCap >= atCap ? "up" : "down";
+  return `<div class="capline">Called at <b>${capUsd(atCap)} ${label}</b> → now <b class="${cls}">${capUsd(nowCap)} ${label}</b></div>`;
+}
+
+export function heroHtml(st: SinceTweet | null, error: string | null, badges = "", who?: string, pool?: Pick<PoolSummary, "priceUsd" | "marketCapUsd" | "fdvUsd">): string {
   const side = badges ? `<div class="badges">${badges}</div>` : "";
   if (!st) {
     if (!error && !badges) return "";
@@ -277,6 +297,7 @@ export function heroHtml(st: SinceTweet | null, error: string | null, badges = "
   return `<div class="hero">
     <div class="lab mono"><span title="Each tweet has its own start price, so the same token shows a different number on different tweets">${sinceLabel(who, st.tweetedAt)}</span><span>At tweet ${usd(st.priceAtTweet)}</span></div>
     <div class="hrow"><div class="big">${big}</div>${side}</div>
+    ${pool ? capLineHtml(st, pool) : ""}
     ${storyHtml(st)}
   </div>`;
 }

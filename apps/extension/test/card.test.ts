@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { badgesHtml, firstCallerHtml } from "../src/card";
+import { badgesHtml, firstCallerHtml, capLineHtml } from "../src/card";
 import type { Timeline, TimelineEntry } from "../src/types";
 
 const entry = (rank: number, handle: string, at: string, views: number | null = null): TimelineEntry => ({
@@ -120,5 +120,16 @@ describe("exitLiquidityHtml", () => {
     expect(exitLiquidityHtml(ex, null, fr).replace(/<[^>]+>/g, "")).toContain("@kol's wallet (bought before): PnL ≈ +$1.5K");
     expect(exitLiquidityHtml(null, null, null)).toBe("");
     expect(exitLiquidityHtml(null, "exit liquidity still loading, hover again in a few seconds", null)).toContain("still loading");
+  });
+});
+
+describe("capLineHtml", () => {
+  it("scales the current cap by the price change", () => {
+    const st = { tweetedAt: "2026-12-05T00:00:00Z", priceAtTweet: 0.00028, candleAt: "", changePct: 94, peakSinceTweet: null };
+    const h = capLineHtml(st as any, { priceUsd: 0.000544, marketCapUsd: 544_000, fdvUsd: 544_000 });
+    expect(h).toContain("Called at <b>$280K MC</b>");
+    expect(h).toContain('now <b class="up">$544K MC</b>');
+    expect(capLineHtml(st as any, { priceUsd: 0.000544, marketCapUsd: null, fdvUsd: 54_400 })).toContain("$28.0K FDV");
+    expect(capLineHtml(st as any, { priceUsd: 0, marketCapUsd: null, fdvUsd: null })).toBe("");
   });
 });
