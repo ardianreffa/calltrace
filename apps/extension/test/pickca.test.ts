@@ -20,5 +20,6 @@ describe("pickTweetCa", () => {
   it("keeps a single CA and gives up on two neutral ones", () => {
     expect(pickTweetCa(`bought $SUZY ${HLXA}`)).toBe(HLXA);
     expect(pickTweetCa(`$A ${HLXA}\n$B ${AUJM}`)).toBeUndefined();
+    expect(pickTweetCa(`$SUZY is a scam\n❌ CABAL : ${HLXA}`)).toBeUndefined();
   });
 });

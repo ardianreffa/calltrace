@@ -102,12 +102,12 @@ function ownTweetText(anchor: Element): string {
 }
 
 // With several addresses in a tweet, the one the tweet vouches for (✅ official vs ❌ fake);
-// multi = more than one address and none clearly chosen, so the cashtag is ambiguous.
+// multi = the tweet has addresses but vouches for none (or only calls one fake), so the cashtag is ambiguous.
 function tweetCaInfo(anchor: Element): { ca?: string; multi: boolean } {
   const text = ownTweetText(anchor);
   const n = extractAddresses(text).length;
   const ca = pickTweetCa(text);
-  return { ca, multi: n > 1 && !ca };
+  return { ca, multi: n > 0 && !ca };
 }
 
 function tweetMeta(el: Element): TweetMeta {
@@ -675,7 +675,7 @@ async function queueSighting(textEl: HTMLElement) {
   // Several addresses: only the one the tweet vouches for; none chosen = nothing safe to record.
   const addrs = extractAddresses(text);
   const picked = pickTweetCa(text);
-  if (addrs.length > 1 && !picked) return;
+  if (addrs.length > 0 && !picked) return;
   const qs = [...(picked ? [picked] : []), ...tags].slice(0, 3);
   if (!qs.length) return;
   sightSeen.add(meta.tweetId);

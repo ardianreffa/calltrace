@@ -49,7 +49,9 @@ export function judgeAddresses(text: string): CaVerdict[] {
 
 export function pickTweetCa(text: string): string | undefined {
   const v = judgeAddresses(text);
-  if (v.length === 1) return v[0].address;
+  // A lone address the tweet calls fake (or a truncated tweet that shows only the ❌ line) is
+  // never the hint for its cashtag.
+  if (v.length === 1) return v[0].stance === "negative" ? undefined : v[0].address;
   const ok = v.filter((x) => x.stance !== "negative");
   if (ok.length === 1) return ok[0].address;
   const pos = ok.filter((x) => x.stance === "positive");
