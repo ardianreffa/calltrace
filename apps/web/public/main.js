@@ -65,29 +65,31 @@ function link(href, text) {
   return a;
 }
 
-// Real price line from the case's CoinGecko OHLCV path (tweet price first, now last).
-const SVG = "http://www.w3.org/2000/svg";
-function drawChart(path, up) {
-  const svg = $("hc-chart"), bars = $("hc-bars"), cap = $("hc-caption");
+// Real price bars from the case's CoinGecko OHLCV path (tweet price first, now last), drawn the
+// same way as the extension's card: green bars, the highest one lit, "▲ PEAK $x" above it.
+const priceFmt = (n) => (n >= 1e3 ? `$${(n / 1e3).toFixed(1)}K` : n >= 1 ? `$${n.toFixed(2)}` : `$${n.toPrecision(3)}`);
+function drawChart(path) {
+  const bars = $("hc-bars"), tag = $("hc-peak"), cap = $("hc-caption");
   const pts = Array.isArray(path) ? path.filter((v) => typeof v === "number" && Number.isFinite(v) && v > 0) : [];
-  if (pts.length < 2) {
-    svg.setAttribute("hidden", ""); bars.hidden = false;
+  const lo = Math.min(...pts), hi = Math.max(...pts);
+  if (pts.length < 2 || (hi - lo) / hi < 0.001) {
+    if (bars.dataset.real) { bars.innerHTML = bars.dataset.schematic; delete bars.dataset.real; }
+    tag.hidden = true;
     cap.textContent = "[ ILLUSTRATION · CHART SHAPE IS SCHEMATIC ]";
     return;
   }
-  const W = 300, Ht = 70, pad = 4;
-  const lo = Math.min(...pts), hi = Math.max(...pts), span = hi - lo || hi || 1;
-  const x = (k) => (k / (pts.length - 1)) * W;
-  const y = (v) => pad + (1 - (v - lo) / span) * (Ht - 2 * pad);
-  const d = pts.map((v, k) => `${x(k).toFixed(1)},${y(v).toFixed(1)}`).join(" ");
-  const el = (name, attrs) => { const e = document.createElementNS(SVG, name); for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v); return e; };
-  svg.replaceChildren(
-    el("polygon", { class: "area", points: `0,${Ht} ${d} ${W},${Ht}` }),
-    el("line", { class: "base", x1: 0, x2: W, y1: y(pts[0]).toFixed(1), y2: y(pts[0]).toFixed(1) }),
-    el("polyline", { class: "line", points: d }),
-  );
-  svg.classList.toggle("down", !up);
-  svg.removeAttribute("hidden"); bars.hidden = true;
+  if (!bars.dataset.schematic) bars.dataset.schematic = bars.innerHTML;
+  const span = hi - lo, peakIdx = pts.indexOf(hi);
+  bars.replaceChildren(...pts.map((v, k) => {
+    const i = document.createElement("i");
+    i.style.setProperty("--h", String(Math.round(12 + ((v - lo) / span) * 88)));
+    if (k === peakIdx) i.className = "peak";
+    return i;
+  }));
+  bars.dataset.real = "1";
+  tag.textContent = `▲ PEAK ${priceFmt(hi)}`;
+  tag.style.left = `clamp(52px, ${(((peakIdx + 0.5) / pts.length) * 100).toFixed(1)}%, calc(100% - 52px))`;
+  tag.hidden = false;
   cap.textContent = "[ REAL PRICE SINCE THE TWEET · POWERED BY COINGECKO API ]";
 }
 
@@ -107,7 +109,7 @@ function render(c, i, n) {
   $("hc-logo").textContent = sym[0] || "?";
   $("hc-meta").textContent = `CALLED BY @${c.handle.toUpperCase()}`;
   setChange($("hc-change"), c.changePct);
-  drawChart(c.path, typeof c.changePct === "number" ? c.changePct >= 0 : true);
+  drawChart(c.path);
   const status = $("case-status"), box = $("hc-frbox");
   if (win) {
     // A call that went up: first stat is the peak since the tweet.
