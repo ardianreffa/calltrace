@@ -89,17 +89,22 @@ describe("content script", () => {
     }));
   });
 
-  it("cycles the card size M -> S -> L -> M with the header button", async () => {
+  it("steps the card size with the smaller / bigger buttons, within limits", async () => {
     const host = [...document.documentElement.children].find((e) => (e as HTMLElement).shadowRoot) as HTMLElement;
     const c = host.shadowRoot!.querySelector<HTMLElement>(".card")!;
-    const btn = () => c.querySelector<HTMLButtonElement>(".size");
-    expect(btn()).not.toBeNull();
-    btn()!.click();
-    expect(c.style.transform).toBe("scale(0.82)");
-    btn()!.click();
-    expect(c.style.transform).toBe("scale(1.15)");
-    btn()!.click();
+    const out = () => c.querySelector<HTMLButtonElement>(".zoomout")!;
+    const inn = () => c.querySelector<HTMLButtonElement>(".zoomin")!;
+    out().click();
+    expect(c.style.transform).toBe("scale(0.9)");
+    for (let i = 0; i < 5; i++) out().click();
+    expect(c.style.transform).toBe("scale(0.75)");
+    expect(out().disabled).toBe(true);
+    for (let i = 0; i < 10; i++) inn().click();
+    expect(c.style.transform).toBe("scale(1.3)");
+    expect(inn().disabled).toBe(true);
+    for (let i = 0; i < 3; i++) out().click();
     expect(c.style.transform).toBe("");
+    expect(c.querySelector(":scope > .resize")).not.toBeNull();
   });
 
   it("finds cashtag links with any href inside article div[lang]", async () => {

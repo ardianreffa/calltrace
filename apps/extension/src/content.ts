@@ -187,26 +187,44 @@ async function tweetSignals(anchor: Element): Promise<TweetSignals> {
 
 // Keeps the card fully on screen: beside the pill when it fits, otherwise to its left, and
 // shifted up as far as needed for pills near the bottom. Taller than the screen = scrolls.
-// Card size S / M / L (button in the header, remembered). A CSS scale from the top-left corner,
-// so the layout inside stays the same and only the on-screen footprint changes. M = 1.
-const SIZES = { S: 0.82, M: 1, L: 1.15 } as const;
-type CardSize = keyof typeof SIZES;
-let cardSize: CardSize = "M";
-const scale = () => SIZES[cardSize];
+// Card size: free scale between MIN_SCALE and MAX_SCALE, from the top-left corner, so the layout
+// inside stays the same and only the on-screen footprint changes. Two header buttons step it
+// (smaller / bigger) and the grip in the bottom-right corner drags it. Remembered. Default 1.
+const MIN_SCALE = 0.75;
+const MAX_SCALE = 1.3;
+const STEP = 0.1;
+let cardScale = 1;
+const scale = () => cardScale;
+const clampScale = (v: number) => Math.round(Math.min(MAX_SCALE, Math.max(MIN_SCALE, v)) * 100) / 100;
+const RESIZE_ICON = `<svg width="12" height="12" viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"><path d="M11 5L5 11M11 8.5L8.5 11"/></svg>`;
 function applySize() {
   const s = scale();
   card.style.transformOrigin = "top left";
   card.style.transform = s === 1 ? "" : `scale(${s})`;
   card.style.maxHeight = `calc((100vh - 16px) / ${s})`;
-  card.querySelectorAll<HTMLElement>(".size").forEach((b) => { b.textContent = cardSize; b.title = `Card size ${cardSize} (click: S / M / L)`; });
+  card.querySelectorAll<HTMLButtonElement>(".zoomout").forEach((b) => { b.disabled = s <= MIN_SCALE; });
+  card.querySelectorAll<HTMLButtonElement>(".zoomin").forEach((b) => { b.disabled = s >= MAX_SCALE; });
+  // The corner grip lives outside the rendered content, so a re-render never drops it.
+  if (!card.querySelector(":scope > .resize")) {
+    const g = document.createElement("div");
+    g.className = "resize";
+    g.title = "Drag to resize";
+    g.innerHTML = RESIZE_ICON;
+    card.append(g);
+  }
 }
 try {
-  chrome.storage?.local?.get?.({ cardSize: "M" })?.then?.((v: { cardSize?: string }) => { if (v.cardSize === "S" || v.cardSize === "L") cardSize = v.cardSize; applySize(); })?.catch?.(() => {});
-} catch { /* storage unavailable: M */ }
-function cycleSize() {
-  cardSize = cardSize === "M" ? "S" : cardSize === "S" ? "L" : "M";
+  chrome.storage?.local?.get?.({ cardScale: 1, cardSize: "M" })?.then?.((v: { cardScale?: number; cardSize?: string }) => {
+    // v0.15.2 stored S / M / L; carry it over.
+    const old = v.cardSize === "S" ? 0.82 : v.cardSize === "L" ? 1.15 : 1;
+    cardScale = clampScale(typeof v.cardScale === "number" && v.cardScale !== 1 ? v.cardScale : old);
+    applySize();
+  })?.catch?.(() => {});
+} catch { /* storage unavailable: 1 */ }
+function setScale(v: number, save = true) {
+  cardScale = clampScale(v);
   applySize();
-  try { chrome.storage?.local?.set?.({ cardSize }); } catch { /* ignore */ }
+  if (save) { try { chrome.storage?.local?.set?.({ cardScale }); } catch { /* ignore */ } }
   if (dragged) clampCard(); else if (lastAnchor) placeCard(lastAnchor);
 }
 
@@ -240,6 +258,34 @@ function clampCard() {
   card.style.left = `${left}px`;
   card.style.top = `${top}px`;
 }
+
+// Corner grip: drag right/down to grow, left/up to shrink, within the scale limits.
+let resizing: { x: number; y: number; s: number; w: number; h: number; id: number } | null = null;
+card.addEventListener("pointerdown", (e) => {
+  const t = e.target as Element | null;
+  if (e.button !== 0 || !t?.closest(".resize")) return;
+  e.preventDefault();
+  e.stopPropagation();
+  if (!pinned) pinCard();
+  syncPinButton();
+  resizing = { x: e.clientX, y: e.clientY, s: cardScale, w: card.offsetWidth * cardScale, h: Math.min(card.offsetHeight * cardScale, innerHeight), id: e.pointerId };
+  card.setPointerCapture?.(e.pointerId);
+});
+card.addEventListener("pointermove", (e) => {
+  if (!resizing || e.pointerId !== resizing.id) return;
+  const fx = (resizing.w + (e.clientX - resizing.x)) / resizing.w;
+  const fy = (resizing.h + (e.clientY - resizing.y)) / resizing.h;
+  dragged = true; // keep it where it is while it grows
+  setScale(resizing.s * Math.max(fx, fy), false);
+});
+const endResize = (e: PointerEvent) => {
+  if (!resizing || e.pointerId !== resizing.id) return;
+  card.releasePointerCapture?.(e.pointerId);
+  resizing = null;
+  try { chrome.storage?.local?.set?.({ cardScale }); } catch { /* ignore */ }
+};
+card.addEventListener("pointerup", endResize);
+card.addEventListener("pointercancel", endResize);
 
 card.addEventListener("pointerdown", (e) => {
   const t = e.target as Element | null;
@@ -288,7 +334,8 @@ function setDetails(open: boolean) {
 card.addEventListener("click", (e) => {
   const t = e.target as Element | null;
   if (t?.closest(".more")) { e.preventDefault(); e.stopPropagation(); setDetails(!detailsOpen); return; }
-  if (t?.closest(".size")) { e.preventDefault(); e.stopPropagation(); cycleSize(); return; }
+  if (t?.closest(".zoomout")) { e.preventDefault(); e.stopPropagation(); setScale(cardScale - STEP); return; }
+  if (t?.closest(".zoomin")) { e.preventDefault(); e.stopPropagation(); setScale(cardScale + STEP); return; }
   if (t?.closest(".info")) { e.preventDefault(); e.stopPropagation(); card.querySelector(".note")?.classList.toggle("show"); }
 });
 

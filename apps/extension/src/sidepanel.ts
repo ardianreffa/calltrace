@@ -14,7 +14,7 @@ const style = document.createElement("style");
 style.textContent = `${CARD_CSS}
   html,body{margin:0;height:100%;background:#050605}
   .card.sidebar{display:flex;position:static;width:100%;height:100vh;max-height:none;border:0;border-radius:0;box-shadow:none}
-  .card.sidebar .pin,.card.sidebar .grip,.card.sidebar .size{display:none}
+  .card.sidebar .pin,.card.sidebar .grip,.card.sidebar .zoom,.card.sidebar .resize{display:none}
   .card.sidebar .top,.card.sidebar .brand{cursor:default}
   .card.sidebar .msgcard{padding:16px}
   .card.sidebar>.foot{margin-top:auto}
