@@ -19,7 +19,7 @@ export interface SinceTweet {
   // Highest price seen from the tweet until now, and how far the current price sits below it.
   peakSinceTweet: number | null;
   peakAt: string | null; // start of the candle that made the peak
-  path: number[]; // up to 24 closes from the tweet until now, oldest first (for the card's chart)
+  path: number[]; // up to 24 points: tweet price, closes since, current price; oldest first (card chart)
 }
 
 // Shrinks a price series to at most n points (last close of each bucket), oldest first.
@@ -33,6 +33,8 @@ export function samplePath(closes: number[], n = 24): number[] {
 // Finer candles for recent tweets, coarser ones for old tweets, so one request always covers it.
 export function pickResolution(tweetSec: number, nowSec: number): Resolution {
   const age = nowSec - tweetSec;
+  // Young tweets get 1-minute candles, so a 30-minute-old tweet still has enough bars for a chart.
+  if (age <= 3 * 3600) return { timeframe: "minute", aggregate: 1, stepSec: 60 };
   if (age <= 24 * 3600) return { timeframe: "minute", aggregate: 5, stepSec: 300 };
   if (age <= 30 * 24 * 3600) return { timeframe: "hour", aggregate: 1, stepSec: 3600 };
   return { timeframe: "day", aggregate: 1, stepSec: 86400 };
@@ -71,7 +73,10 @@ export async function sinceTweet(
   const highs = since.map((k) => k[2]);
   const peakSinceTweet = highs.length ? Math.max(...highs) : null;
   const peakCandle = peakSinceTweet !== null ? since[highs.indexOf(peakSinceTweet)] : undefined;
-  const path = samplePath(since.map((k) => k[4]));
+  // Chart runs from the tweet price to the current price, with the closes in between, so even a
+  // young tweet with one or two candles still draws TWEET -> NOW.
+  const closes = since.map((k) => k[4]);
+  const path = samplePath([priceAtTweet, ...closes, ...(currentPrice !== null && currentPrice > 0 ? [currentPrice] : [])]);
 
   return {
     tweetedAt: new Date(tweetSec * 1000).toISOString(),

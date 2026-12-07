@@ -233,6 +233,8 @@ export function chartHtml(path: number[], peak: number | null): string {
   if (path.length < 2) return "";
   const lo = Math.min(...path);
   const hi = Math.max(...path);
+  // A flat line draws as empty bars: the story line above already says it, so skip the chart.
+  if (!(hi > 0) || (hi - lo) / hi < 0.001) return "";
   const span = hi - lo || hi || 1;
   const peakIdx = path.indexOf(hi);
   const bars = path.map((v, i) => `<span${i === peakIdx ? ' class="pk"' : ""} style="height:${Math.round(12 + ((v - lo) / span) * 88)}%"></span>`).join("");

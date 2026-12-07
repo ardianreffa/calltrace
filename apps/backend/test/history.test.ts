@@ -16,8 +16,9 @@ const candles: Candle[] = [
 const ohlcv = { data: { attributes: { ohlcv_list: candles } } };
 
 describe("pickResolution", () => {
-  it("uses 5m candles for tweets under a day old, hours under 30 days, days beyond", () => {
-    expect(pickResolution(NOW - 3600, NOW).timeframe).toBe("minute");
+  it("uses 1m candles under 3h, 5m under a day, hours under 30 days, days beyond", () => {
+    expect(pickResolution(NOW - 1800, NOW)).toMatchObject({ timeframe: "minute", aggregate: 1, stepSec: 60 });
+    expect(pickResolution(NOW - 6 * 3600, NOW)).toMatchObject({ timeframe: "minute", aggregate: 5 });
     expect(pickResolution(NOW - 5 * 86400, NOW).timeframe).toBe("hour");
     expect(pickResolution(NOW - 90 * 86400, NOW).timeframe).toBe("day");
   });
@@ -42,8 +43,15 @@ describe("sinceTweet", () => {
     expect(s?.peakAt).toMatch(/^\d{4}-\d\d-\d\dT/);
     expect(Date.parse(s!.peakAt!)).toBeGreaterThanOrEqual(T * 1000);
     expect(calls[0].url.pathname).toBe("/api/v3/onchain/networks/solana/pools/POOL/ohlcv/minute");
-    expect(calls[0].url.searchParams.get("aggregate")).toBe("5");
-    expect(calls[0].url.searchParams.get("before_timestamp")).toBe(String(T + 300));
+    expect(calls[0].url.searchParams.get("aggregate")).toBe("1");
+    expect(calls[0].url.searchParams.get("before_timestamp")).toBe(String(T + 60));
+  });
+
+  it("draws the chart from the tweet price to the current price", async () => {
+    const { client } = fakeClient({ "/onchain/networks/solana/pools/": ohlcv });
+    const s = await sinceTweet(client, "POOL", T, 2.5, NOW);
+    expect(s?.path[0]).toBe(1.0);
+    expect(s?.path.at(-1)).toBe(2.5);
   });
 
   it("ignores tweets in the future", async () => {

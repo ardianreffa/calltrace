@@ -592,7 +592,8 @@ export function createApp(
           const st = await withTimeout(sinceCache.wrap(`since:${pool}:${Math.floor(t / 60)}`, () => sinceTweet(cg(), pool, Math.floor(t), fresh.priceUsd)), PART_MS.since, "price history");
           if (st && fresh.priceUsd !== null && st.priceAtTweet > 0) {
             const peak = Math.max(st.peakSinceTweet ?? 0, fresh.priceUsd);
-            since = { ...st, changePct: ((fresh.priceUsd - st.priceAtTweet) / st.priceAtTweet) * 100, peakSinceTweet: peak, peakAt: peak === fresh.priceUsd && peak !== st.peakSinceTweet ? new Date().toISOString() : st.peakAt };
+            const path = st.path.length ? [...st.path.slice(0, -1), fresh.priceUsd] : st.path;
+            since = { ...st, path, changePct: ((fresh.priceUsd - st.priceAtTweet) / st.priceAtTweet) * 100, peakSinceTweet: peak, peakAt: peak === fresh.priceUsd && peak !== st.peakSinceTweet ? new Date().toISOString() : st.peakAt };
           } else since = st;
         } catch { /* price still refreshes */ }
       }
