@@ -1,4 +1,4 @@
-import { API, ATTRIBUTION, esc, receiptCard, signAndSend, solscanTx, watchWallets } from "./receipts-lib.js";
+import { API, ATTRIBUTION, esc, receiptCard, signReceipt, solscanTx, watchWallets } from "./receipts-lib.js";
 
 // The tweet to save: from the Calltrace card (?tweet=&handle=&ca=) or a pasted link (?url= or the form).
 const q = new URLSearchParams(location.search);
@@ -33,30 +33,46 @@ function preview(d) {
 }
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-async function index(sig) {
-  for (let i = 0; i < 20; i++) {
-    const res = await fetch(`${API}/receipts`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sig }) });
-    const body = await res.json().catch(() => ({}));
-    if (res.ok) return body.receipt;
-    if (!body.retry) throw new Error(body.error || `error ${res.status}`);
-    await sleep(2500);
-  }
-  throw new Error("Solana has not confirmed it yet. It is still on-chain; open Solscan and try this page again in a minute.");
+class Dropped extends Error {}
+
+async function sendSigned(tx) {
+  const res = await fetch(`${API}/receipt/send`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tx }) });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || `error ${res.status}`);
+  return body.sig;
 }
 
+// Polls until Solana confirms it (the backend re-sends it meanwhile), or its blockhash expires.
+async function confirmAndIndex(sig, lastValidBlockHeight) {
+  for (let i = 0; i < 45; i++) {
+    const res = await fetch(`${API}/receipts`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sig, lastValidBlockHeight }) });
+    const body = await res.json().catch(() => ({}));
+    if (res.ok) return body.receipt;
+    if (body.expired) throw new Dropped(body.error);
+    if (!body.retry) throw new Error(body.error || `error ${res.status}`);
+    await sleep(2000);
+  }
+  throw new Error("Solana has not confirmed it after 90 seconds. Check Solscan in a minute; if it is not there, the transaction was dropped and nothing was charged. You can try again.");
+}
+
+let lastWallet = null;
 async function save(wallet) {
+  lastWallet = wallet;
   $wallets.querySelectorAll("button").forEach((b) => (b.disabled = true));
   try {
     say("Getting a fresh blockhash…");
     const d = await getDraft(); // blockhashes expire after about a minute
     say(`Approve the transaction in ${esc(wallet.name)}…`);
-    const { sig } = await signAndSend(wallet, d.memo, d.blockhash, d.memoProgram);
-    say(`Sent. Waiting for Solana to confirm… <a href="${solscanTx(sig)}" target="_blank" rel="noopener">Solscan ↗</a>`);
-    const r = await index(sig);
+    const { sig } = await signReceipt(wallet, d.memo, d.blockhash, d.memoProgram, sendSigned);
+    say(`Sent. Waiting for Solana to confirm (usually a few seconds)… <a href="${solscanTx(sig)}" target="_blank" rel="noopener">Solscan ↗</a>`);
+    const r = await confirmAndIndex(sig, d.lastValidBlockHeight);
     say(`Saved on Solana. <a href="/r/${encodeURIComponent(r.sig)}">Open the receipt</a> · <a href="${solscanTx(r.sig)}" target="_blank" rel="noopener">View on Solscan ↗</a> · <a href="/receipts">Receipts wall</a>`, "ok");
     $wallets.hidden = true;
   } catch (err) {
-    say(esc(err?.message || String(err)), "err");
+    const msg = err?.message || String(err);
+    const rejected = /reject|cancel|denied|declined/i.test(msg);
+    say(`${esc(rejected ? "You cancelled the request in the wallet." : err instanceof Dropped ? `Not saved: ${msg}.` : msg)} <button class="btn btn-ghost btn-sm" id="retry" type="button">Try again</button>`, "err");
+    document.getElementById("retry")?.addEventListener("click", () => save(lastWallet));
     $wallets.querySelectorAll("button").forEach((b) => (b.disabled = false));
   }
 }
@@ -74,8 +90,12 @@ function renderWallets(list) {
 function showWallets() {
   if (walletsWatched) { $wallets.hidden = false; return; }
   walletsWatched = true;
-  watchWallets(renderWallets);
-  setTimeout(() => { if ($wallets.hidden) renderWallets([]); }, 1200);
+  $wallets.hidden = false;
+  $wallets.innerHTML = `<p class="muted">Looking for your Solana wallet…</p>`;
+  let seen = 0;
+  watchWallets((list) => { seen = list.length; if (list.length) renderWallets(list); });
+  // Only say "no wallet" after wallets had a few seconds to register; a late one still shows up.
+  setTimeout(() => { if (!seen) renderWallets([]); }, 5000);
 }
 
 async function load() {

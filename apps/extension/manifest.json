@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Calltrace",
-  "version": "0.17.2",
+  "version": "0.17.3",
   "description": "See who called a Solana token first, who called the top, and who is exit liquidity. Powered by CoinGecko API.",
   "background": {
     "service_worker": "background.js",
@@ -21,7 +21,13 @@
   ],
   "action": {
     "default_popup": "popup.html",
-    "default_title": "Calltrace"
+    "default_title": "Calltrace",
+    "default_icon": {
+      "16": "icons/icon-16.png",
+      "32": "icons/icon-32.png",
+      "48": "icons/icon-48.png",
+      "128": "icons/icon-128.png"
+    }
   },
   "host_permissions": [
     "https://*.coingecko.com/*",
@@ -44,5 +50,11 @@
         "https://twitter.com/*"
       ]
     }
-  ]
+  ],
+  "icons": {
+    "16": "icons/icon-16.png",
+    "32": "icons/icon-32.png",
+    "48": "icons/icon-48.png",
+    "128": "icons/icon-128.png"
+  }
 }

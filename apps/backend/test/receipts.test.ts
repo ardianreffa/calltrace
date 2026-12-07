@@ -24,6 +24,14 @@ const SIG = "5".repeat(88);
 const fields = { handle: "kol", symbol: "WIF", tokenAddress: WIF, mcUsd: null, tweetId: TWEET, tweetedAt: AT, textSha256: null as string | null };
 const TEXT = "aping $WIF here";
 
+// A signed-looking legacy tx: payer + memo program, one memo instruction, fake signature.
+function signedTx(memo: string): string {
+  const data = new TextEncoder().encode(memo);
+  const len = data.length < 128 ? [data.length] : [(data.length & 0x7f) | 0x80, data.length >> 7];
+  const bytes = [1, ...new Array(64).fill(9), 1, 0, 1, 2, ...base58Decode(SAVER), ...base58Decode(MEMO_V1), ...new Array(32).fill(3), 1, 1, 0, ...len, ...data];
+  return Buffer.from(Uint8Array.from(bytes)).toString("base64");
+}
+
 describe("memo", () => {
   it("round-trips the receipt fields", () => {
     const memo = buildMemo({ ...fields, mcUsd: 280_123.4 });
@@ -43,12 +51,15 @@ describe("memo", () => {
   });
 });
 
-function setup(memo: string, opts: { author?: string; confirmed?: boolean; text?: string } = {}) {
+function setup(memo: string, opts: { author?: string; confirmed?: boolean; text?: string; height?: number; sendError?: string } = {}) {
+  const sent: string[] = [];
   const { client } = fakeClient({ "/onchain/networks/solana/tokens/": fixture("token_pools_wif") });
   const web = (async () => new Response(JSON.stringify({ author_url: `https://twitter.com/${opts.author ?? "Kol"}`, html: `<p>${opts.text ?? TEXT}</p>` }), { status: 200 })) as unknown as typeof fetch;
   const solana = (async (_url: unknown, init?: RequestInit) => {
     const { method } = JSON.parse(String(init?.body));
-    if (method === "getLatestBlockhash") return new Response(JSON.stringify({ result: { value: { blockhash: "GHtXQBsoZHVnNFa9YevAzFr17DJjgHXk3ycTKD5xD3Zi" } } }));
+    if (method === "getLatestBlockhash") return new Response(JSON.stringify({ result: { value: { blockhash: "GHtXQBsoZHVnNFa9YevAzFr17DJjgHXk3ycTKD5xD3Zi", lastValidBlockHeight: 1000 } } }));
+    if (method === "getBlockHeight") return new Response(JSON.stringify({ result: opts.height ?? 900 }));
+    if (method === "sendTransaction") { sent.push(method); return new Response(JSON.stringify(opts.sendError ? { error: { message: opts.sendError } } : { result: "x" })); }
     if (opts.confirmed === false) return new Response(JSON.stringify({ result: null }));
     return new Response(JSON.stringify({ result: {
       blockTime: 1_765_000_000, meta: { err: null },
@@ -56,7 +67,7 @@ function setup(memo: string, opts: { author?: string; confirmed?: boolean; text?
     } }));
   }) as unknown as typeof fetch;
   const receipts = new MemoryReceipts();
-  return { app: createApp(() => client, new MemoryStore(), web, receipts, solana), receipts };
+  return { app: createApp(() => client, new MemoryStore(), web, receipts, solana), receipts, sent };
 }
 
 describe("receipt routes", () => {
@@ -100,6 +111,31 @@ describe("receipt routes", () => {
     const other = setup(buildMemo({ ...fields, textSha256: "a".repeat(64) }));
     const r2 = await (await other.app.request("/receipts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sig: SIG }) })).json();
     expect(r2.receipt.tweetText).toBeNull();
+  });
+
+  it("relays a signed memo-only transaction and re-sends it while unconfirmed", async () => {
+    const { app, sent } = setup(buildMemo(fields), { confirmed: false });
+    const tx = signedTx(buildMemo(fields));
+    const res = await app.request("/receipt/send", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tx }) });
+    expect(res.status).toBe(200);
+    const { sig } = await res.json();
+    expect(sig).toBe(b58(new Uint8Array(64).fill(9)));
+    const again = await app.request("/receipts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sig, lastValidBlockHeight: 1000 }) });
+    expect(again.status).toBe(409);
+    expect(sent.length).toBe(2);
+  });
+
+  it("refuses to relay anything that is not a Calltrace memo", async () => {
+    const { app } = setup("");
+    const res = await app.request("/receipt/send", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ tx: signedTx("hello") }) });
+    expect(res.status).toBe(422);
+  });
+
+  it("reports an expired blockhash as dropped", async () => {
+    const { app } = setup(buildMemo(fields), { confirmed: false, height: 1200 });
+    const res = await app.request("/receipts", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ sig: SIG, lastValidBlockHeight: 1000 }) });
+    expect(res.status).toBe(410);
+    expect((await res.json()).expired).toBe(true);
   });
 
   it("asks to retry while the transaction is not confirmed", async () => {

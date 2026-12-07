@@ -17,7 +17,7 @@ import { authorHint } from "./authorhint.js";
 import { isMajor } from "./majors.js";
 import { contextHint, launchedAfter, pickAmong, type MultiCand } from "./context.js";
 import { fetchExitLiquidity, type ExitLiquidity } from "./exitliq.js";
-import { MEMO_V1, buildMemo, cleanSymbol, isAddress, isSignature, latestBlockhash, parseMemo, readMemoTx, receiptsFromEnv, type Receipt, type ReceiptFields, type ReceiptStore } from "./receipts.js";
+import { MEMO_V1, blockHeight, buildMemo, cleanSymbol, inspectReceiptTx, isAddress, isSignature, latestBlockhash, sendRaw, parseMemo, readMemoTx, receiptsFromEnv, type Receipt, type ReceiptFields, type ReceiptStore } from "./receipts.js";
 import { HANDLE, TWEET_ID, buildTimeline, parseSignals, snowflakeToUnix, type Timeline } from "./timeline.js";
 
 const MAX_SIGHTINGS = 25;
@@ -231,7 +231,8 @@ export function createApp(
     "/cases": new RateLimiter(30, 60_000),
     "/quote": new RateLimiter(Number(process.env.RL_QUOTE_PER_MIN ?? 60), 60_000),
     "/receipt/draft": new RateLimiter(20, 60_000),
-    "/receipts": new RateLimiter(60, 60_000),
+    "/receipts": new RateLimiter(90, 60_000),
+    "/receipt/send": new RateLimiter(10, 60_000),
   };
   app.use("*", async (c, next) => {
     const rl = limits[new URL(c.req.url).pathname];
@@ -875,14 +876,38 @@ export function createApp(
     }
     const f = await receiptFields(handle, tweetId, ca);
     if ("error" in f) return c.json({ error: f.error }, f.status);
-    let blockhash: string;
-    try { blockhash = await latestBlockhash(solanaFetch); } catch (err) {
+    let bh: { blockhash: string; lastValidBlockHeight: number };
+    try { bh = await latestBlockhash(solanaFetch); } catch (err) {
       console.error("[calltrace] blockhash failed:", err instanceof Error ? err.message : err);
       return c.json({ error: "Solana RPC is not answering, try again" }, 502);
     }
     const existing = await receipts.byTweet(tweetId, ca, 20).catch(() => []);
     const { tweetText, ...fields } = f;
-    return c.json({ memo: buildMemo(fields), fields, tweetText, blockhash, memoProgram: MEMO_V1, cluster: "mainnet-beta", saved: existing.length, attribution: ATTRIBUTION });
+    return c.json({ memo: buildMemo(fields), fields, tweetText, blockhash: bh.blockhash, lastValidBlockHeight: bh.lastValidBlockHeight, memoProgram: MEMO_V1, cluster: "mainnet-beta", saved: existing.length, attribution: ATTRIBUTION });
+  });
+
+  // Signed receipt transactions we relayed, kept a few minutes so they can be re-sent until they
+  // land or their blockhash expires (public RPC nodes drop transactions under load).
+  const rawTxCache = new TtlCache<string>(5 * 60_000);
+
+  // POST /receipt/send {tx: base64}  Relays a wallet-signed receipt transaction (memo only).
+  app.post("/receipt/send", async (c) => {
+    const body = await c.req.json().catch(() => null);
+    const b64 = typeof body?.tx === "string" ? body.tx.trim() : "";
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(b64) || b64.length > 2000) return c.json({ error: "expected a base64 transaction" }, 400);
+    const info = inspectReceiptTx(Uint8Array.from(Buffer.from(b64, "base64")));
+    if ("error" in info) return c.json({ error: info.error }, 422);
+    if (!parseMemo(info.memo)) return c.json({ error: "the memo is not a valid Calltrace receipt" }, 422);
+    try {
+      await sendRaw(b64, true, solanaFetch);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      console.error("[calltrace] receipt send failed:", msg);
+      const insufficient = /insufficient|0x1\b|AccountNotFound|no record of a prior credit/i.test(msg);
+      return c.json({ error: insufficient ? "the wallet has no SOL for the network fee" : `Solana rejected the transaction: ${msg.replace(/^solana rpc sendTransaction: /, "").slice(0, 160)}` }, 422);
+    }
+    rawTxCache.set(`raw:${info.sig}`, b64);
+    return c.json({ ok: true, sig: info.sig });
   });
 
   // POST /receipts {sig}  Indexes a receipt after reading the confirmed transaction from Solana:
@@ -900,7 +925,17 @@ export function createApp(
       console.error("[calltrace] receipt tx read failed:", err instanceof Error ? err.message : err);
       return c.json({ error: "Solana RPC is not answering, try again", retry: true }, 502);
     }
-    if (tx === null) return c.json({ error: "transaction not confirmed yet", retry: true }, 409);
+    if (tx === null) {
+      // Not confirmed: expired (blockhash too old, the network dropped it), or still in flight.
+      const lvbh = Number(body?.lastValidBlockHeight);
+      if (Number.isFinite(lvbh) && lvbh > 0) {
+        const height = await blockHeight(solanaFetch).catch(() => null);
+        if (height !== null && height > lvbh) return c.json({ error: "the network dropped this transaction before confirming it, so nothing was charged", expired: true }, 410);
+      }
+      const raw = rawTxCache.get(`raw:${sig}`);
+      if (raw) await sendRaw(raw, false, solanaFetch).catch(() => {});
+      return c.json({ error: "transaction not confirmed yet", retry: true }, 409);
+    }
     if ("error" in tx) return c.json({ error: tx.error }, 422);
     const fields = parseMemo(tx.memo);
     if (!fields) return c.json({ error: "the memo is not a valid Calltrace receipt" }, 422);

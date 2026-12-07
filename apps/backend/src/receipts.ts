@@ -90,9 +90,68 @@ export async function rpc<T>(method: string, params: unknown[], fetchImpl: Fetch
   return body.result as T;
 }
 
-export async function latestBlockhash(fetchImpl: Fetch = fetch): Promise<string> {
-  const r = await rpc<{ value: { blockhash: string } }>("getLatestBlockhash", [{ commitment: "finalized" }], fetchImpl);
-  return r.value.blockhash;
+export async function latestBlockhash(fetchImpl: Fetch = fetch): Promise<{ blockhash: string; lastValidBlockHeight: number }> {
+  const r = await rpc<{ value: { blockhash: string; lastValidBlockHeight: number } }>("getLatestBlockhash", [{ commitment: "confirmed" }], fetchImpl);
+  return r.value;
+}
+
+export const blockHeight = (fetchImpl: Fetch = fetch) => rpc<number>("getBlockHeight", [{ commitment: "confirmed" }], fetchImpl);
+
+export const COMPUTE_BUDGET = "ComputeBudget111111111111111111111111111111";
+const B58_ALPHABET = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
+export function base58Encode(bytes: Uint8Array): string {
+  let n = 0n;
+  for (const b of bytes) n = n * 256n + BigInt(b);
+  let out = "";
+  while (n > 0n) { out = B58_ALPHABET[Number(n % 58n)] + out; n /= 58n; }
+  for (const b of bytes) { if (b !== 0) break; out = "1" + out; }
+  return out;
+}
+
+// Reads a signed transaction (legacy or v0) and accepts it only if it is a Calltrace receipt: memo
+// and compute-budget instructions only, with one ct:v1 memo. The relay sends nothing else, so it
+// cannot be used to push arbitrary transactions. Returns the first signature (the tx id).
+export function inspectReceiptTx(bytes: Uint8Array): { sig: string; memo: string } | { error: string } {
+  if (bytes.length < 100 || bytes.length > 1232) return { error: "transaction size out of range" };
+  let i = 0;
+  const u16 = () => { let v = 0, shift = 0; for (;;) { if (i >= bytes.length) throw new Error("eof"); const b = bytes[i++]; v |= (b & 0x7f) << shift; if (!(b & 0x80)) return v; shift += 7; if (shift > 14) throw new Error("bad length"); } };
+  const take = (n: number) => { if (i + n > bytes.length) throw new Error("eof"); const out = bytes.slice(i, i + n); i += n; return out; };
+  try {
+    const nSig = u16();
+    if (nSig < 1 || nSig > 4) return { error: "unexpected signature count" };
+    const sigs = Array.from({ length: nSig }, () => take(64));
+    if (sigs[0].every((b) => b === 0)) return { error: "the transaction is not signed" };
+    const versioned = (bytes[i] & 0x80) !== 0;
+    if (versioned) { if ((bytes[i] & 0x7f) !== 0) return { error: "unsupported transaction version" }; i++; }
+    const header = take(3);
+    if (header[0] !== nSig) return { error: "signature count does not match" };
+    const keys = Array.from({ length: u16() }, () => base58Encode(take(32)));
+    take(32); // recent blockhash
+    let memo: string | null = null;
+    const nIx = u16();
+    for (let k = 0; k < nIx; k++) {
+      const program = keys[bytes[i++]];
+      const nAcc = u16(); take(nAcc);
+      const data = take(u16());
+      if (program === COMPUTE_BUDGET) continue;
+      if (program !== MEMO_V1 && program !== MEMO_V2) return { error: "only memo instructions are relayed" };
+      let text: string;
+      try { text = new TextDecoder("utf-8", { fatal: true }).decode(data); } catch { return { error: "memo is not UTF-8" }; }
+      if (!text.startsWith(`${MEMO_PREFIX}|`) || memo !== null) return { error: "not a single Calltrace memo" };
+      memo = text;
+    }
+    if (versioned && u16() !== 0) return { error: "address lookup tables are not accepted" };
+    if (memo === null) return { error: "no Calltrace memo" };
+    return { sig: base58Encode(sigs[0]), memo };
+  } catch {
+    return { error: "could not read the transaction" };
+  }
+}
+
+// Sends a signed receipt transaction. Preflight on the first send (a failing simulation comes back
+// as an error); later re-sends skip it, since a duplicate is harmless and the first one may be in flight.
+export async function sendRaw(base64: string, first: boolean, fetchImpl: Fetch = fetch): Promise<string> {
+  return rpc<string>("sendTransaction", [base64, { encoding: "base64", skipPreflight: !first, preflightCommitment: "confirmed", maxRetries: 5 }], fetchImpl);
 }
 
 // Reads a confirmed transaction and returns its Calltrace memo, signer and block time.

@@ -654,7 +654,7 @@ export function receiptsHtml(list: Receipt[] | null | undefined, tweetId: string
   if (!n && !canSave) return "";
   const rows = (list ?? []).slice(0, 5).map((r) => `<div class="rcpt-row"><span>${r.mcUsd !== null ? `MC ${usd(r.mcUsd)}` : "MC n/a"}</span><span class="mut">${escapeHtml(shortDate(r.savedAt))} · ${escapeHtml(r.saver.slice(0, 4))}…${escapeHtml(r.saver.slice(-4))}</span><a href="https://solscan.io/tx/${encodeURIComponent(r.sig)}" target="_blank" rel="noopener">Solscan ↗</a></div>`).join("");
   const head = n ? `🧾 Saved on Solana · ${n} receipt${n === 1 ? "" : "s"}` : "🧾 Save this call on Solana";
-  const hint = canSave ? `<div class="rcpt-hint mut">Opens your wallet to approve. Costs only the Solana network fee (~0.000005 SOL).</div>` : "";
+  const hint = canSave ? `<div class="rcpt-hint mut">Opens your wallet to approve. Costs only the Solana network fee (about 0.000006 SOL).</div>` : "";
   return `<div class="sec rcpt"><div class="rcpt-h"><span class="mono">${head}</span>${save}</div>${hint}${rows}${n > 5 ? `<a class="rcpt-more" href="${WEB_URL}/receipts?handle=${encodeURIComponent(handle ?? "")}" target="_blank" rel="noopener">+${n - 5} more on the receipts wall</a>` : ""}</div>`;
 }
 

@@ -84,29 +84,50 @@ export function b58decode(s) {
 }
 const compact = (n) => { const out = []; for (;;) { let b = n & 0x7f; n >>= 7; if (n) { out.push(b | 0x80); } else { out.push(b); return out; } } };
 
-// Legacy transaction: fee payer signs, one Memo instruction with the receipt text.
-export function memoTransaction(payer, blockhash, memoProgram, memo) {
+export const COMPUTE_BUDGET = "ComputeBudget111111111111111111111111111111";
+const u32 = (n) => [n & 255, (n >>> 8) & 255, (n >>> 16) & 255, (n >>> 24) & 255];
+const u64 = (n) => [...u32(n), 0, 0, 0, 0];
+// Legacy transaction: fee payer signs; a small compute budget and priority fee (about 0.000001 SOL
+// on top of the 0.000005 SOL base fee) so it lands when the network is busy; then the Memo.
+export function memoTransaction(payer, blockhash, memoProgram, memo, { units = 60_000, microLamports = 20_000 } = {}) {
   const data = new TextEncoder().encode(memo);
-  const pk = b58decode(payer), prog = b58decode(memoProgram), bh = b58decode(blockhash);
-  if (pk.length !== 32 || prog.length !== 32 || bh.length !== 32) throw new Error("bad key length");
-  const msg = [1, 0, 1, ...compact(2), ...pk, ...prog, ...bh, ...compact(1), 1, ...compact(0), ...compact(data.length), ...data];
+  const pk = b58decode(payer), prog = b58decode(memoProgram), cb = b58decode(COMPUTE_BUDGET), bh = b58decode(blockhash);
+  if (pk.length !== 32 || prog.length !== 32 || cb.length !== 32 || bh.length !== 32) throw new Error("bad key length");
+  const msg = [1, 0, 2, ...compact(3), ...pk, ...prog, ...cb, ...bh, ...compact(3),
+    2, ...compact(0), ...compact(5), 2, ...u32(units),
+    2, ...compact(0), ...compact(9), 3, ...u64(microLamports),
+    1, ...compact(0), ...compact(data.length), ...data];
   return Uint8Array.from([...compact(1), ...new Array(64).fill(0), ...msg]);
 }
 
 // Wallets that announce themselves through the Wallet Standard (Phantom, Solflare, Backpack...).
+// Some register late (extension still starting), so the app-ready call is repeated for a few seconds.
 export function watchWallets(onChange) {
   const found = new Map();
-  const api = { register: (...ws) => { for (const w of ws) if (w?.features?.["solana:signAndSendTransaction"] && w.chains?.some((c) => c.startsWith("solana:"))) found.set(w.name, w); onChange([...found.values()]); return () => {}; } };
+  const api = { register: (...ws) => { for (const w of ws) if ((w?.features?.["solana:signTransaction"] || w?.features?.["solana:signAndSendTransaction"]) && w.chains?.some((c) => c.startsWith("solana:"))) found.set(w.name, w); onChange([...found.values()]); return () => {}; } };
   window.addEventListener("wallet-standard:register-wallet", (e) => { try { e.detail(api); } catch {} });
-  window.dispatchEvent(new CustomEvent("wallet-standard:app-ready", { detail: api }));
+  const ready = () => window.dispatchEvent(new CustomEvent("wallet-standard:app-ready", { detail: api }));
+  ready();
+  let n = 0;
+  const t = setInterval(() => { ready(); if (++n >= 10 || found.size) clearInterval(t); }, 500);
   return () => [...found.values()];
 }
 
-export async function signAndSend(wallet, memo, blockhash, memoProgram) {
+const toBase64 = (bytes) => { let s = ""; for (const b of bytes) s += String.fromCharCode(b); return btoa(s); };
+
+// Signs in the wallet. Prefers sign-only, so Calltrace sends it and re-sends until it lands; falls
+// back to the wallet sending it itself.
+export async function signReceipt(wallet, memo, blockhash, memoProgram, sendSigned) {
   const { accounts } = await wallet.features["standard:connect"].connect();
-  const account = accounts?.[0];
+  const account = accounts?.find((a) => a.chains?.some?.((c) => c.startsWith("solana:")) ?? true) ?? accounts?.[0];
   if (!account) throw new Error("the wallet did not share an account");
   const tx = memoTransaction(account.address, blockhash, memoProgram, memo);
+  const signOnly = wallet.features["solana:signTransaction"];
+  if (signOnly) {
+    const [out] = await signOnly.signTransaction({ account, transaction: tx, chain: "solana:mainnet" });
+    const sig = await sendSigned(toBase64(out.signedTransaction));
+    return { sig, saver: account.address, relayed: true };
+  }
   const [out] = await wallet.features["solana:signAndSendTransaction"].signAndSendTransaction({ account, transaction: tx, chain: "solana:mainnet" });
-  return { sig: b58encode(out.signature), saver: account.address };
+  return { sig: b58encode(out.signature), saver: account.address, relayed: false };
 }
