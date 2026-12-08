@@ -35,6 +35,25 @@ async function download(r, btn) {
   btn.disabled = false;
 }
 
+// X's share link cannot attach a picture, so Share also copies the receipt image to the clipboard:
+// paste it (Cmd/Ctrl+V) in the post. The link preview (og:image) shows the same image once X reads it.
+let imageBlob = null;
+const loadImage = (r) => (imageBlob ??= fetch(imageUrl(r.sig)).then((res) => { if (!res.ok) throw new Error(String(res.status)); return res.blob(); }));
+async function share(r, el, e) {
+  e.preventDefault();
+  let copied = false;
+  try {
+    if (navigator.clipboard?.write && window.ClipboardItem) {
+      await navigator.clipboard.write([new ClipboardItem({ "image/png": loadImage(r) })]);
+      copied = true;
+    }
+  } catch { /* fall through: open X with the link only */ }
+  window.open(el.href, "_blank", "noopener");
+  const note = document.getElementById("sharenote");
+  note.hidden = false;
+  note.textContent = copied ? "Image copied. In the X post, press Cmd+V (Ctrl+V on Windows) to attach it." : "Could not copy the image here. Use Download image, then attach it in the X post.";
+}
+
 // X shows the same image as the download through the og:image of the permalink.
 function shareUrl(r) {
   const text = `${r.handle} called $${r.symbol} at ${usd(r.mcUsd)} MC. Receipt saved on Solana with Calltrace 🧾`;
@@ -53,8 +72,12 @@ function shareUrl(r) {
     $tools.hidden = false;
     $tools.innerHTML = `${ok === true ? `<p class="rstatus ok">✓ The tweet text above matches the sha256 written in the memo on Solana.</p>` : ok === false ? `<p class="rstatus err">The kept text does not match the hash in the memo.</p>` : ""}
       <div class="rshare"><button class="btn btn-ghost btn-sm" id="png" type="button">Download image</button>
-      <a class="btn btn-solid btn-sm" id="share" href="${shareUrl(r)}" target="_blank" rel="noopener">Share to X</a></div>`;
+      <a class="btn btn-solid btn-sm" id="share" href="${shareUrl(r)}" target="_blank" rel="noopener">Share to X</a></div>
+      <p class="rstatus ok" id="sharenote" hidden></p>`;
     const btn = document.getElementById("png");
     btn.addEventListener("click", () => download(r, btn));
+    loadImage(r).catch(() => {});
+    const sh = document.getElementById("share");
+    sh.addEventListener("click", (e) => share(r, sh, e));
   } catch (err) { $one.innerHTML = `<p class="err">${esc(err.message)}</p>`; }
 })();

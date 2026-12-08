@@ -1053,7 +1053,7 @@ export function createApp(
     if (!base) return c.redirect(`https://${SITE}/r.html?sig=${encodeURIComponent(sig)}`);
     const r = isSignature(sig) ? await receipts.get(sig).catch(() => null) : null;
     const esc = (x: string) => x.replace(/[&<>"']/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[ch]!);
-    const api = new URL(c.req.url).origin;
+    const api = `https://${new URL(c.req.url).host}`; // crawlers need an absolute https image URL
     const title = r ? `@${r.handle} called $${r.symbol} · Calltrace receipt on Solana` : "Calltrace receipt";
     const desc = r ? `Saved on Solana: @${r.handle} called $${r.symbol}${r.mcUsd ? ` at about ${Math.round(r.mcUsd).toLocaleString("en-US")} USD market cap` : ""}. Verify the memo on Solscan.` : "A memecoin call saved on Solana with Calltrace.";
     const meta = [

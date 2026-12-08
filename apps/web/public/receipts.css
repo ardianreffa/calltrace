@@ -29,12 +29,8 @@
 
 /* the receipt card: a paper-like slip on the dark page */
 .rc { position: relative; overflow: hidden; padding: 18px 18px 14px; border-radius: 16px; border: 1px solid rgba(255,255,255,.12); box-shadow: 0 18px 48px rgba(0,0,0,.4);
-  /* same look as the share image and the landing's Real cases: thin green stripes fading in from the left, green glow on the right */
-  background:
-    radial-gradient(60% 70% at 88% 50%, rgba(141,198,63,.24), transparent 70%),
-    linear-gradient(90deg, #050605 0%, rgba(5,6,5,.86) 25%, rgba(5,6,5,0) 62%),
-    repeating-linear-gradient(90deg, rgba(141,198,63,.10) 0 2px, transparent 2px 12px),
-    #050605; }
+  /* green glow from the top-left corner fading to black at the bottom-right, thin border */
+  background: radial-gradient(130% 120% at 0% 0%, rgba(141,198,63,.40) 0%, rgba(141,198,63,.16) 40%, rgba(5,6,5,0) 72%), #050605; }
 .rc > * { position: relative; }
 .rgrid .rc { cursor: pointer; transition: border-color .15s, transform .15s; }
 .rgrid .rc:hover { border-color: rgba(141,198,63,.55); transform: translateY(-2px); }
