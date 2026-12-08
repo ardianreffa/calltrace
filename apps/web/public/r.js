@@ -39,19 +39,29 @@ async function download(r, btn) {
 // paste it (Cmd/Ctrl+V) in the post. The link preview (og:image) shows the same image once X reads it.
 let imageBlob = null;
 const loadImage = (r) => (imageBlob ??= fetch(imageUrl(r.sig)).then((res) => { if (!res.ok) throw new Error(String(res.status)); return res.blob(); }));
+// Two clicks, each its own user gesture: 1) copy the image (focus stays on this page, so the
+// clipboard write is reliable), 2) open X, where the user pastes it. If copying is not allowed,
+// the image is downloaded instead and can be dragged into the post.
 async function share(r, el, e) {
   e.preventDefault();
-  let copied = false;
-  try {
-    if (navigator.clipboard?.write && window.ClipboardItem) {
-      await navigator.clipboard.write([new ClipboardItem({ "image/png": loadImage(r) })]);
-      copied = true;
-    }
-  } catch { /* fall through: open X with the link only */ }
-  window.open(el.href, "_blank", "noopener");
   const note = document.getElementById("sharenote");
+  const open = document.getElementById("openx");
   note.hidden = false;
-  note.textContent = copied ? "Image copied. In the X post, press Cmd+V (Ctrl+V on Windows) to attach it." : "Could not copy the image here. Use Download image, then attach it in the X post.";
+  note.className = "rstatus";
+  note.textContent = "Copying the receipt image…";
+  try {
+    if (!navigator.clipboard?.write || !window.ClipboardItem) throw new Error("no clipboard");
+    await navigator.clipboard.write([new ClipboardItem({ "image/png": loadImage(r) })]);
+    note.className = "rstatus ok";
+    note.innerHTML = "✓ Image copied. Now press <b>Open X</b>, click in the post and press <b>Cmd+V</b> (Ctrl+V on Windows) to attach it.";
+  } catch {
+    await download(r, document.getElementById("png"));
+    note.className = "rstatus ok";
+    note.innerHTML = "✓ Image downloaded. Press <b>Open X</b> and drag the downloaded image into the post (or use the photo button).";
+  }
+  el.hidden = true;
+  open.hidden = false;
+  open.focus();
 }
 
 // X shows the same image as the download through the og:image of the permalink.
@@ -72,7 +82,8 @@ function shareUrl(r) {
     $tools.hidden = false;
     $tools.innerHTML = `${ok === true ? `<p class="rstatus ok">✓ The tweet text above matches the sha256 written in the memo on Solana.</p>` : ok === false ? `<p class="rstatus err">The kept text does not match the hash in the memo.</p>` : ""}
       <div class="rshare"><button class="btn btn-ghost btn-sm" id="png" type="button">Download image</button>
-      <a class="btn btn-solid btn-sm" id="share" href="${shareUrl(r)}" target="_blank" rel="noopener">Share to X</a></div>
+      <a class="btn btn-solid btn-sm" id="share" href="${shareUrl(r)}" target="_blank" rel="noopener">Share to X</a>
+      <a class="btn btn-solid btn-sm" id="openx" href="${shareUrl(r)}" target="_blank" rel="noopener" hidden>Open X →</a></div>
       <p class="rstatus ok" id="sharenote" hidden></p>`;
     const btn = document.getElementById("png");
     btn.addEventListener("click", () => download(r, btn));
