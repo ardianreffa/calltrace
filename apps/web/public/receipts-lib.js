@@ -50,7 +50,7 @@ export function receiptCard(r, { big = false } = {}) {
     <div class="rc-links">
       <a href="${tweetUrl(r)}" target="_blank" rel="noopener">Tweet ↗</a>
       <a href="${solscanTx(r.sig)}" target="_blank" rel="noopener">View on Solscan ↗</a>
-      ${big ? "" : `<a href="/r/${encodeURIComponent(r.sig)}">Permalink</a>`}
+      ${big ? "" : `<a href="/r/${encodeURIComponent(r.sig)}">Permalink →</a>`}
     </div>
   </article>`;
 }
@@ -59,8 +59,26 @@ export function receiptCard(r, { big = false } = {}) {
 // but Calltrace cannot check that it shows the real tweet: it is labelled as the saver's.
 export const attachmentUrl = (sig) => `${API}/receipts/${encodeURIComponent(sig)}/attachment`;
 export function attachmentHtml(r) {
-  return `<figure class="rc-att"><a href="${attachmentUrl(r.sig)}" target="_blank" rel="noopener"><img src="${attachmentUrl(r.sig)}" alt="Screenshot attached by the saver" loading="lazy" /></a>
-    <figcaption class="mono">Screenshot attached by the saver · not verified by Calltrace · sha256 in the memo</figcaption></figure>`;
+  return `<figure class="rc-att"><button type="button" class="rc-thumb" data-full="${attachmentUrl(r.sig)}" aria-label="View the screenshot attached by the saver"><img src="${attachmentUrl(r.sig)}" alt="" loading="lazy" /><span class="rc-zoom" aria-hidden="true">⤢</span></button>
+    <figcaption><b>Screenshot attached</b><span class="mono">By the saver · not verified by Calltrace · sha256 in the memo</span></figcaption></figure>`;
+}
+
+// Click a thumbnail: the screenshot opens full size over the page (Esc, click or ✕ closes it).
+if (typeof document !== "undefined") {
+  document.addEventListener("click", (e) => {
+    const t = e.target.closest?.(".rc-thumb");
+    if (!t) return;
+    e.stopPropagation();
+    const box = document.createElement("div");
+    box.className = "rc-lightbox";
+    box.innerHTML = `<button type="button" class="rc-lb-x" aria-label="Close">✕</button><img src="${esc(t.dataset.full)}" alt="Screenshot attached by the saver" /><p class="mono">Attached by the saver · not verified by Calltrace</p>`;
+    const close = () => { box.remove(); document.removeEventListener("keydown", onKey); t.focus(); };
+    const onKey = (k) => { if (k.key === "Escape") close(); };
+    box.addEventListener("click", close);
+    document.addEventListener("keydown", onKey);
+    document.body.append(box);
+    box.querySelector(".rc-lb-x").focus();
+  }, true);
 }
 
 // Whole wall cards open the permalink; links inside a card keep working on their own.

@@ -35,10 +35,20 @@
 .rgrid .rc { cursor: pointer; transition: border-color .15s, transform .15s; }
 .rgrid .rc:hover { border-color: rgba(141,198,63,.55); transform: translateY(-2px); }
 .rgrid .rc:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
-.rc-att { margin: 0 0 14px; }
-.rc-att img { display: block; width: 100%; max-height: 520px; object-fit: contain; border-radius: 10px; border: 1px solid rgba(255,255,255,.14); background: #000; }
-.rgrid .rc-att img { max-height: 180px; object-fit: cover; object-position: top; }
-.rc-att figcaption { margin-top: 6px; font-size: 9.5px; color: rgba(255,255,255,.5); }
+.rc { display: flex; flex-direction: column; }
+.rc-att { display: flex; align-items: center; gap: 12px; margin: 0 0 14px; padding: 8px; border-radius: 12px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.03); }
+.rc-thumb { position: relative; flex: none; width: 64px; height: 64px; padding: 0; border: 1px solid rgba(255,255,255,.16); border-radius: 8px; overflow: hidden; background: #000; cursor: zoom-in; }
+.rc.big .rc-thumb { width: 96px; height: 96px; }
+.rc-thumb img { width: 100%; height: 100%; object-fit: cover; object-position: top; display: block; }
+.rc-thumb:focus-visible { outline: 2px solid var(--green); outline-offset: 2px; }
+.rc-zoom { position: absolute; right: 3px; bottom: 3px; width: 18px; height: 18px; display: grid; place-items: center; border-radius: 5px; background: rgba(5,6,5,.8); color: var(--green-l); font-size: 11px; }
+.rc-att figcaption { display: flex; flex-direction: column; gap: 3px; min-width: 0; font-size: 13px; }
+.rc-att figcaption b { font-weight: 500; color: rgba(255,255,255,.9); }
+.rc-att figcaption .mono { font-size: 9.5px; line-height: 1.4; color: rgba(255,255,255,.5); }
+.rc-lightbox { position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; padding: 32px; background: rgba(0,0,0,.86); cursor: zoom-out; }
+.rc-lightbox img { max-width: min(1100px, 100%); max-height: calc(100vh - 110px); object-fit: contain; border-radius: 10px; border: 1px solid rgba(255,255,255,.18); }
+.rc-lightbox p { font-size: 11px; color: rgba(255,255,255,.6); }
+.rc-lb-x { position: absolute; top: 16px; right: 20px; width: 36px; height: 36px; border-radius: 50%; border: 1px solid rgba(255,255,255,.25); background: rgba(5,6,5,.8); color: #fff; font-size: 16px; cursor: pointer; }
 .rshare { display: flex; flex-wrap: wrap; gap: 10px; }
 .rattach { margin: 4px 0 14px; }
 .rattach label { display: block; margin: 0 0 6px; color: rgba(255,255,255,.6); }
@@ -57,7 +67,8 @@
 .rc-meta dd { margin: 0; color: rgba(255,255,255,.85); }
 .rc-ca { font-size: 12px; letter-spacing: .02em; text-transform: none; }
 .rc-memo { white-space: pre-wrap; word-break: break-all; font: 400 11.5px/1.5 var(--mono); color: var(--green-p); background: rgba(141,198,63,.06); border: 1px solid rgba(141,198,63,.2); border-radius: 10px; padding: 10px 12px; margin: 0 0 14px; }
-.rc-links { display: flex; flex-wrap: wrap; gap: 8px 14px; font-size: 13px; padding-top: 12px; border-top: 1px dashed rgba(255,255,255,.14); }
+.rc-links { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 16px; margin-top: auto; font-size: 13px; line-height: 20px; padding-top: 12px; border-top: 1px dashed rgba(255,255,255,.14); }
+.rc-links a { white-space: nowrap; }
 .rc-links a { color: var(--green-l); }
 .rc-links a:hover { text-decoration: underline; }
 .rc.big .rc-who { font-size: 26px; }
