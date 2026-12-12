@@ -192,3 +192,18 @@ async function startCases() {
   restart();
 }
 startCases();
+
+// Logo links (nav + footer) and the back-to-top button scroll to the top. The header is sticky,
+// so a plain #top anchor is always "in view" and the browser would not move.
+document.querySelectorAll('a[href="#top"]').forEach((a) => a.addEventListener("click", (e) => {
+  e.preventDefault();
+  window.scrollTo({ top: 0, behavior: "smooth" });
+  history.replaceState(null, "", location.pathname + location.search);
+}));
+const toTop = document.getElementById("totop");
+if (toTop) {
+  toTop.addEventListener("click", () => window.scrollTo({ top: 0, behavior: "smooth" }));
+  const onScroll = () => { toTop.hidden = window.scrollY < 600; };
+  window.addEventListener("scroll", onScroll, { passive: true });
+  onScroll();
+}
