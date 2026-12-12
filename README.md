@@ -8,7 +8,7 @@ Built for **Long Tail: A Solana Hackathon** (CoinGecko API x Superteam), Consume
 
 - **Live demo:** https://calltrace-web.vercel.app (landing page with the extension download)
 - **Download:** [calltrace-extension.zip](https://calltrace-web.vercel.app/calltrace-extension.zip)
-- **Demo video (1:48):** https://youtu.be/cWWUi_WiDfg
+- **Demo video (2:05):** https://youtu.be/UVszO_VbeI0
 - **Backend:** https://calltrace-nine.vercel.app/health
 
 ## Screenshots
